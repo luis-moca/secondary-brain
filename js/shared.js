@@ -889,7 +889,7 @@
     function render(msg) {
       const rutas = new Set(live.filter(x => x.tipo !== 'claude').map(x => x.ruta));
       const faltan = sugeridas.filter(r => !rutas.has(r));
-      wrap.innerHTML = `${opts.bienvenida || B.primeraVez ? `<div class="spwelcome">${icon('sparkles')}<div><b>Elige qué carpetas lee MOCA.</b> Pueden ser tus Documentos, tus Descargas o cualquier carpeta: se leen donde están, nada se mueve ni se borra. Cada carpeta de adentro se vuelve una zona de la esfera.</div></div>` : '<p>Un espacio es una carpeta que el panel lee, donde esté. Cada carpeta de primer nivel se vuelve una zona de la esfera, con su color.</p>'}
+      wrap.innerHTML = `${opts.bienvenida ? `<div class="spwelcome">${icon('sparkles')}<div><b>Elige qué carpetas lee MOCA.</b> Pueden ser tus Documentos, tus Descargas o cualquier carpeta: se leen donde están, nada se mueve ni se borra. Cada carpeta de adentro se vuelve una zona de la esfera.</div></div>` : '<p>Un espacio es una carpeta que el panel lee, donde esté. Cada carpeta de primer nivel se vuelve una zona de la esfera, con su color.</p>'}
         <div class="splist">${live.map(row).join('') || '<div class="rempty">Aún no lees ninguna carpeta.</div>'}</div>
         <div class="spadd"><div class="spadd-t">AGREGAR UNA CARPETA</div>
           <div class="spadd-r">${faltan.map(r => `<button class="btn" data-add="${esc(r)}">${icon('folder-plus')}${esc(nombreSug(r))}</button>`).join('')}
@@ -954,7 +954,12 @@
     document.querySelectorAll('[data-marca]').forEach(el => { el.textContent = marca; });
     document.title = document.title.replace('MOCA', marca);
     if (B.sinEscanear) toast('Aún no hay escaneo: presiona Actualizar');
-    if (B.primeraVez && !/[?&]still/.test(location.search)) setTimeout(() => spacesModal({ bienvenida: true }), 900);
+    // compu nueva: la bienvenida sale hasta que digas Listo (se pregunta al servidor: el escaneo puede ser de antes)
+    if (B.primeraVez && !/[?&]still/.test(location.search)) setTimeout(async () => {
+      if (!(await api.ready)) return;
+      const j = await api.get('/api/espacios').catch(() => null);
+      if (j && !j.revisado) spacesModal({ bienvenida: true });
+    }, 900);
   });
   window.UI = { hue, initials, coverHTML, avatarsHTML, donut, countUp, illus, emptyBig, spacesHTML, spacesModal, isMine, zlabel, ZONE, FILL_COLOR, D, B, ZONE_COLOR, ZONE_ORDER, ALL, BYID, ADJ, icon, iconSVGString, extIcon, folderIcon, missingIcons, fdate, ftime, fdatetime, ago, fsize, fnum, fusd, fdur,
     modelName, norm, search, matchSet, resolveRef, nextRun, todayRuns, toast, copy, api, openDevice, realPath, rescan, modal, urlOf, mountSearch, mountDrawer,

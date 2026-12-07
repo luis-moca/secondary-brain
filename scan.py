@@ -472,7 +472,10 @@ def build_zones(cfg, nodes, zone_keys):
     for n in nodes:
         counts[n["cat"]] = counts.get(n["cat"], 0) + 1
     # dentro de cada espacio: carpetas en orden alfabético y los archivos sueltos al final
-    keys = sorted(zone_keys, key=lambda k: (order[k.split("/", 1)[0]], k.split("/", 1)[1] == "", plain(k.split("/", 1)[1])))
+    # las zonas con nombre fijo en la configuración (sección zonas) van primero y en ese orden
+    fijas = {k: i for i, k in enumerate(cfg.zonas)}
+    keys = sorted(zone_keys, key=lambda k: (order[k.split("/", 1)[0]], fijas.get(k, len(fijas)), k.split("/", 1)[1] == "",
+                                            plain(k.split("/", 1)[1])))
     store = cfg.datos / "zonas.json"
     try:
         saved = json.loads(store.read_text("utf-8"))
@@ -520,7 +523,7 @@ def scan_memory(cfg):
     if not claude:
         return out, index, fine
     if not exists(claude):
-        cfg.avisos.append("No pude leer la carpeta de Claude en %s." % tilde(claude))
+        cfg.avisos.append("Aún no encuentro Claude en esta compu (%s): la memoria y el uso de tokens aparecen en cuanto uses Claude Code." % tilde(claude))
         return out, index, fine
     space = next(iter(cfg.active("claude")))
     cands = []  # (ruta, origen, nombre corto, tipo, título forzado, clave)

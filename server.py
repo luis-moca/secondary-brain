@@ -609,6 +609,7 @@ class Handler(Base):
         if u.path == "/api/espacios":
             reload_config()
             return self.send_json(200, {"espacios": espacios_vivos(), "home": tilde(HOME), "mac": sys.platform == "darwin",
+                                        "revisado": exists(DATOS / "espacios-revisados"),
                                         "sugeridas": [tilde(HOME / d) for d in ("Documents", "Downloads", "Desktop") if exists(HOME / d)]})
         if u.path == "/api/prefs":
             return self.send_json(200, load_prefs())
