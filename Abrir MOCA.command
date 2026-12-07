@@ -12,8 +12,8 @@ NUEVA=""
 if [ -d .git ] && xcode-select -p >/dev/null 2>&1; then
   ANTES=$(git rev-parse HEAD 2>/dev/null)
   ( git pull --ff-only -q >/dev/null 2>&1 ) & GP=$!
-  for _ in $(seq 1 60); do kill -0 $GP 2>/dev/null || break; sleep 0.25; done
-  kill $GP 2>/dev/null
+  for _ in $(seq 1 32); do kill -0 $GP 2>/dev/null || break; sleep 0.25; done   # máximo 8 s: sin red, abre igual
+  { kill $GP; wait $GP; } 2>/dev/null
   DESPUES=$(git rev-parse HEAD 2>/dev/null)
   if [ -n "$ANTES" ] && [ "$ANTES" != "$DESPUES" ]; then
     NUEVA=1
