@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mide el uso real de Claude leyendo los registros de sesiones en ~/.claude/projects.
+"""Mide el uso real de Claude leyendo los registros de sesiones (carpeta projects del espacio de Claude).
 
 Solo lee. Saca, sin inventar nada:
 - tokens por sesión, por día y por modelo (cada respuesta se cuenta una sola vez, aunque la sesión se haya bifurcado)
@@ -8,16 +8,13 @@ Solo lee. Saca, sin inventar nada:
 - por aplicación conectada: cuántas llamadas hizo Claude
 - por día (porDia), para skills, aplicaciones y rutinas: lo mismo, separado por fecha local, para las ventanas de 7 y 30 días
 
-Guarda un caché en .cache/uso.json para no releer registros que no cambiaron.
+Guarda un caché en datos/cache/uso.json para no releer registros que no cambiaron.
 """
 import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-PROJECTS = Path.home() / ".claude" / "projects"
-ROOT = Path(__file__).resolve().parent
-CACHE = ROOT / ".cache" / "uso.json"
 CACHE_VERSION = 5
 WANTED = ('"type":"assistant"', '"type":"user"', '"type":"custom-title"', '"type":"cost-state"')
 # nombre real de tarea (ej. update-semanal); así no cuenta el texto de ejemplo "..." que aparece dentro de una conversación
@@ -141,9 +138,9 @@ def parse_file(path):
     return s
 
 
-def load_cache():
+def load_cache(cache):
     try:
-        c = json.loads(CACHE.read_text("utf-8"))
+        c = json.loads(cache.read_text("utf-8"))
         return c if c.get("v") == CACHE_VERSION else {"v": CACHE_VERSION, "files": {}}
     except (OSError, ValueError):
         return {"v": CACHE_VERSION, "files": {}}
@@ -156,12 +153,18 @@ def local_day(ts):
         return None
 
 
-def scan_usage(now=None):
+def scan_usage(projects, cache_file, now=None):
     now = now or datetime.now(timezone.utc)
-    if not PROJECTS.exists():
-        return {"ok": False, "motivo": "No encontré ~/.claude/projects"}
-    cache = load_cache()
-    files = sorted(PROJECTS.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime)
+    try:
+        ok = projects.exists()
+    except OSError:
+        ok = False
+    if not ok:
+        return {"ok": False, "motivo": "No encontré registros de sesiones de Claude en esta compu"}
+    cache = load_cache(cache_file)
+    files = sorted(projects.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime)
+    if not files:
+        return {"ok": False, "motivo": "Aún no hay sesiones de Claude registradas"}
     parsed, fresh = [], {}
     for p in files:
         st = p.stat()
@@ -175,8 +178,8 @@ def scan_usage(now=None):
         fresh[key] = {"sig": sig, "data": data}
         parsed.append(data)
     try:
-        CACHE.parent.mkdir(exist_ok=True)
-        CACHE.write_text(json.dumps({"v": CACHE_VERSION, "files": fresh}), "utf-8")
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(json.dumps({"v": CACHE_VERSION, "files": fresh}), "utf-8")
     except OSError:
         pass
 
@@ -311,8 +314,10 @@ def scan_usage(now=None):
 
 if __name__ == "__main__":
     import time
+    import config
+    cfg = config.load()
     t0 = time.time()
-    u = scan_usage()
+    u = scan_usage(cfg.claude_dir() / "projects", cfg.datos / "cache" / "uso.json") if cfg.claude_dir() else {"ok": False, "motivo": "espacio de Claude apagado"}
     print("ok" if u.get("ok") else u, "· %.1fs" % (time.time() - t0))
     if u.get("ok"):
         print("registros:", u["archivos"], "· sesiones:", u["nSesiones"], "· tokens totales: %.1f M" % (u["total"]["t"] / 1e6), "· 7 días: %.1f M" % (u["tokens7d"] / 1e6))

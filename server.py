@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """Servidor local de MOCA.
 
-Sirve el panel y le da acciones reales: ver archivos completos, abrirlos en tu Mac,
-reescanear tu Knowledge y correr skills de Claude en segundo plano.
+Sirve el panel y le da acciones reales: ver archivos completos, abrirlos en tu compu,
+actualizar tus espacios y correr skills de Claude en segundo plano.
+Qué carpetas se leen y en qué puertos escucha lo dice moca.config.json.
 
 Seguridad:
 - Solo escucha en 127.0.0.1: nadie fuera de tu compu lo ve.
 - Las acciones (POST) exigen venir del mismo panel (origen localhost y encabezado X-MOCA).
 - Rechaza cualquier petición cuyo encabezado Host no sea localhost (evita que una página web ajena lea tus archivos).
-- Dos puertos: el panel y sus acciones viven en 8765; tus archivos (vault/, memoria/, externas/) se sirven en 8766.
-  Así un HTML guardado en tu Knowledge no puede llamar las acciones del panel ni leer sus datos.
-- Solo abre o lee archivos dentro de esta carpeta (vault/, memoria/, externas/).
+- Dos puertos: el panel y sus acciones viven en uno; tus archivos se sirven en el otro.
+  Así un HTML guardado en tus carpetas no puede llamar las acciones del panel ni leer sus datos.
+- El puerto del panel solo entrega una lista corta: las dos páginas, js/, css/, los datos del escaneo y las miniaturas.
+- El puerto de archivos solo entrega lo que está dentro de un espacio encendido (e/<espacio>/...) y las memorias de Claude
+  que el escáner registró (m/<nombre>). Nada oculto (nombres que empiezan con punto) y nada fuera de esas carpetas.
 - "Abrir en la compu" abre el original; si es un tipo de archivo que podría ejecutarse, solo lo muestra en Finder.
-- Claude corre en modo solo lectura: puede leer y buscar en tu Knowledge, no editar ni ejecutar comandos.
+- Claude corre en modo solo lectura: puede leer y buscar en tus espacios, no editar ni ejecutar comandos.
   Internet va apagado salvo que lo actives en esa corrida. Máximo 3 corridas a la vez.
 
 Uso:  python3 server.py   (lo arranca "Abrir MOCA.command")
+Para pruebas, sin abrir ventanas:  MOCA_OPEN=echo python3 server.py
 """
-import fnmatch
 import html
 import json
 import os
@@ -29,19 +32,23 @@ import threading
 import time
 import urllib.parse
 import uuid
+import shutil
 import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import config
+from config import exists, tilde
+
 ROOT = Path(__file__).resolve().parent
-PORT = int(os.environ.get("MOCA_PORT", "8765"))
-CONTENT_PORT = int(os.environ.get("MOCA_CONTENT_PORT", str(PORT + 1)))
 HOME = Path.home()
-KNOWLEDGE = Path(os.environ.get("MOCA_KNOWLEDGE") or ROOT.parent / "Knowledge").expanduser()  # o MOCA_KNOWLEDGE=/tu/carpeta
-NODE_BIN = HOME / ".local" / "node" / "bin"
-RUNS = ROOT / "runs"
-RUNS.mkdir(exist_ok=True)
-READABLE = ("vault", "memoria", "externas")
+CFG = config.load()
+PORT = CFG.port
+CONTENT_PORT = CFG.content_port
+DATOS = CFG.datos
+RUNS = DATOS / "runs"
+RUNS.mkdir(parents=True, exist_ok=True)
+READABLE = ("e", "m")      # e/<espacio>/<ruta> = archivo de un espacio · m/<nombre> = memoria de Claude
 TEXT_EXT = {".md", ".txt", ".json", ".py", ".csv", ".html", ".htm", ".js", ".css", ".yml", ".yaml", ".log"}
 EMBED_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".mp4", ".mov"}
 MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2"}
@@ -59,28 +66,27 @@ procs = {}
 stopping = set()
 
 
-def exists(p):
-    """Path.exists() que no truena si macOS niega el permiso a la carpeta."""
-    try:
-        return p.exists()
-    except OSError:
-        return False
-
-
-def tilde(p):
-    s, h = str(p), str(HOME)
-    return "~" + s[len(h):] if s.lower().startswith(h.lower()) else s
+def reload_config():
+    """Vuelve a leer moca.config.json (por si encendiste o agregaste un espacio). Los puertos no cambian sin reiniciar."""
+    global CFG
+    CFG = config.load()
 
 
 def claude_bin():
+    """Claude Code: el que trae la app de escritorio de Claude y, si no, el que esté instalado en la compu."""
     base = HOME / "Library" / "Application Support" / "Claude" / "claude-code"
     found = sorted(base.glob("*/*/claude.app/Contents/MacOS/claude"), key=lambda p: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", str(p))])
-    return str(found[-1]) if found else None
+    return str(found[-1]) if found else shutil.which("claude")
+
+
+def tool(name):
+    return bool(CFG.node_bin and exists(CFG.node_bin / name)) or bool(shutil.which(name))
 
 
 def env_with_node():
     env = dict(os.environ)
-    env["PATH"] = str(NODE_BIN) + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+    if CFG.node_bin:
+        env["PATH"] = str(CFG.node_bin) + os.pathsep + env.get("PATH", "/usr/bin:/bin")
     # que Claude no herede variables de una sesión de escritorio
     for k in list(env):
         if k.startswith("CLAUDE_CODE_") or k in ("CLAUDECODE", "ANTHROPIC_BASE_URL"):
@@ -88,38 +94,68 @@ def env_with_node():
     return env
 
 
+def memory_map():
+    try:
+        m = json.loads((DATOS / "memoria.json").read_text("utf-8"))
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def inside(p, root):
+    """True si p (ya resuelto) queda dentro de root: un acceso directo no puede sacar al panel de la carpeta."""
+    try:
+        p.resolve().relative_to(root.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def safe_path(rel):
-    """Ruta relativa permitida -> Path absoluto. Bloquea '..' y carpetas fuera de las permitidas."""
-    rel = (rel or "").lstrip("/")   # ya llega decodificada (parse_qs o JSON): decodificar otra vez rompe nombres con %XX
-    parts = Path(rel).parts
-    if not parts or parts[0] not in READABLE or ".." in parts:
+    """Ruta del panel (e/<espacio>/... o m/<nombre>) -> archivo real. None si no está permitida o no existe."""
+    rel = (rel or "").lstrip("/")   # ya llega decodificada (norm(), parse_qs o JSON): decodificar otra vez rompe nombres con %XX
+    parts = [x for x in rel.split("/") if x]
+    if len(parts) < 2 or parts[0] not in READABLE or any(x in ("..", ".") or x.startswith(".") for x in parts):
         return None
-    p = ROOT.joinpath(*parts)
-    return p if exists(p) else None
+    if parts[0] == "m":
+        if len(parts) != 2 or not CFG.claude_dir():
+            return None
+        orig = memory_map().get(parts[1])
+        p = Path(orig) if orig else None
+        return p if p and p.is_absolute() and exists(p) and p.is_file() and inside(p, CFG.claude_dir()) else None
+    space = CFG.space(parts[1])
+    if not space or len(parts) < 3:
+        return None
+    p = space["root"].joinpath(*parts[2:])
+    if not exists(p) or not inside(p, space["root"]) or protegido(p):
+        return None
+    return p
+
+
+def protegido(p):
+    """Lo que el puerto de archivos nunca sirve aunque quede dentro de un espacio: este panel (su configuración y sus
+    datos) y la carpeta de datos de cualquier otro panel MOCA."""
+    if inside(p, ROOT) or inside(p, DATOS):
+        return True
+    try:
+        r = p.resolve()
+    except OSError:
+        return True
+    return any((x / ".moca-datos").exists() or ((x / "moca.config.json").exists() and (x / "config.py").exists()) for x in r.parents)
 
 
 def device_path(rel):
-    """El archivo real que se abre en tu Mac: el original de Knowledge o de ~/.claude, no la copia del panel."""
+    """El archivo real que se abre en tu compu. En un espacio en modo copia es el original, no la copia del panel."""
     p = safe_path(rel)
     if not p:
         return None
-    parts = Path(rel.lstrip("/")).parts
-    if parts[0] == "vault" and p.is_symlink():   # videos del Escritorio: el original es al que apunta el acceso directo
-        try:
-            return p.resolve()
-        except OSError:
-            return p
-    if parts[0] == "vault":
-        orig = KNOWLEDGE.joinpath(*parts[1:])
-        if exists(orig):
-            return orig
-    if parts[0] == "memoria" and len(parts) == 2:
-        try:
-            orig = Path(json.loads((ROOT / "memoria" / "_origen.json").read_text("utf-8")).get(parts[1], ""))
-            if orig.is_absolute() and exists(orig):
+    parts = [x for x in rel.lstrip("/").split("/") if x]
+    if parts[0] == "e":
+        space = CFG.space(parts[1])
+        if space and space["modo"] == "copia":
+            orig = space["src"].joinpath(*parts[2:])
+            if exists(orig):
                 return orig
-        except (OSError, ValueError):
-            pass
     try:
         return p.resolve()
     except OSError:
@@ -208,16 +244,29 @@ def falta(p):
         return False
 
 
+def con_archivos(carpeta):
+    """Lo mismo que el candado de la copia: ¿trae al menos un archivo, sin contar lo ignorado?"""
+    try:
+        for base, dirs, files in os.walk(str(carpeta)):
+            dirs[:] = [d for d in dirs if not CFG.ignored(d)]
+            if any(not CFG.ignored(f) for f in files):
+                return True
+    except OSError:
+        pass
+    return False
+
+
 def file_payload(rel):
     p = safe_path(rel)
     if not p or not p.is_file():
-        return 404, {"error": "No encontré ese archivo dentro del panel.", "gone": True}
+        return 404, {"error": "No encontré ese archivo: se borró, se movió o su espacio está apagado.", "gone": True}
     ext = p.suffix.lower()
     url = "http://localhost:%d/%s" % (CONTENT_PORT, "/".join(urllib.parse.quote(x) for x in Path(rel.lstrip("/")).parts))
     base = {"path": rel, "url": url, "ext": ext.lstrip("."), "size": p.stat().st_size}
-    partes = Path(rel.lstrip("/")).parts
-    if partes and partes[0] == "vault" and falta(KNOWLEDGE.joinpath(*partes[1:])) and estado_carpeta(KNOWLEDGE) == "ok":
-        base["original"] = False   # ya no está en Knowledge: se ve la última copia hasta la próxima actualización
+    partes = [x for x in rel.lstrip("/").split("/") if x]
+    espacio = CFG.space(partes[1]) if len(partes) > 2 and partes[0] == "e" else None
+    if espacio and espacio["modo"] == "copia" and falta(espacio["src"].joinpath(*partes[2:])) and con_archivos(espacio["src"]):
+        base["original"] = False   # ya no está en la carpeta original: se ve la última copia hasta la próxima actualización
     try:
         if ext in TEXT_EXT:
             raw = p.read_bytes()[:600_000].decode("utf-8", "ignore")
@@ -235,140 +284,10 @@ def file_payload(rel):
 
 
 # ---------------- reescaneo ----------------
-# Cada actualización trae tu Knowledge completo a vault/ con rsync: solo copia lo que cambió y quita lo que borraste.
-# Medido el 13 nov 2026: 1,161 archivos, 0.10 s cuando no cambió nada. Tu carpeta original solo se lee.
-# Candado: si Knowledge no está, aparece vacío o macOS no deja leerlo, la copia no se toca y el panel lo avisa.
-# Lo que no se copia ni cuenta en la esfera: lo mismo que la lista "ignorar" del panel portátil (y que IGNORAR en scan.py).
-# --delete-excluded borra de vault/ lo que ya se había copiado de eso. --no-perms: una carpeta que macOS no deja
-# leer no vuelve ilegible la copia que ya existía.
-IGNORAR = [".*", "node_modules", "__pycache__", "venv", "dist", "*.pyc", "*.zip", "*.bin", "*.dmg", "*.pkg", "*.lock", "*.map", "Icon\r", "Thumbs.db"]
-# Videos/ de Knowledge no se copia: los videos pesan mucho y el panel no los necesita.
-RSYNC = ["rsync", "-a", "--no-perms", "--delete", "--delete-excluded", "--exclude", "/Videos/"] + [x for pat in IGNORAR for x in ("--exclude", pat)]
-STAMP_COPIA = ROOT / ".cache" / "copia_completa.txt"   # cuándo salió bien la última copia
-AVISOS = ROOT / ".cache" / "avisos.json"              # lo que el panel le avisa al dueño; scan.py lo pasa a data.js
-MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-
-
-def ultima_copia():
-    try:
-        return float(STAMP_COPIA.read_text().strip())
-    except (OSError, ValueError):
-        return 0.0
-
-
-def ignorado(nombre):
-    return any(fnmatch.fnmatchcase(nombre, pat) for pat in IGNORAR)
-
-
-def estado_carpeta(p):
-    """'ok', 'no está', 'sin permiso' o 'vacía'. Vacía = sin un solo archivo que la copia vaya a traer:
-    lo oculto y lo de IGNORAR no cuenta, igual que en rsync (si no, un 'Icon' suelto vaciaría la copia)."""
-    try:
-        if not p.is_dir():
-            return "no está"
-        with os.scandir(str(p)) as it:
-            next(it, None)
-    except PermissionError:
-        return "sin permiso"
-    except OSError:
-        return "no está"
-    negado = []
-    for base, dirs, files in os.walk(str(p), onerror=lambda e: isinstance(e, PermissionError) and negado.append(e)):
-        dirs[:] = [d for d in dirs if not ignorado(d)]
-        if any(not ignorado(f) for f in files):
-            return "ok"
-    return "sin permiso" if negado else "vacía"
-
-
-def guardar_avisos(avisos):
-    try:
-        AVISOS.parent.mkdir(parents=True, exist_ok=True)
-        AVISOS.write_text(json.dumps(avisos, ensure_ascii=False), "utf-8")
-    except OSError:
-        pass
-
-
-def aviso_candado(estado):
-    """El candado: Knowledge no está, aparece vacía o no se deja leer. La copia no se toca y queda el aviso."""
-    que = {"no está": "No encuentro tu carpeta Knowledge", "vacía": "Tu carpeta Knowledge aparece vacía",
-           "sin permiso": "macOS no deja leer tu carpeta Knowledge"}[estado]
-    if estado_carpeta(ROOT / "vault") == "ok":
-        t = ultima_copia()
-        cuando = ("del %d %s" % (time.localtime(t).tm_mday, MESES_CORTOS[time.localtime(t).tm_mon - 1])) if t else "anterior"
-        msg = ("%s (%s). El panel sigue con la copia %s y no se borró nada. Si la quitaste a propósito, "
-               "borra la carpeta second-brain/vault y actualiza." % (que, tilde(KNOWLEDGE), cuando))
-    else:
-        msg = "%s (%s) y no hay copia anterior: el panel abre sin documentos." % (que, tilde(KNOWLEDGE))
-    guardar_avisos([msg])
-    return [msg], False
-
-
-def reparar_permisos(carpeta):
-    """Con --no-perms, una carpeta que llegó ilegible se quedaría así en la copia: aquí se le devuelve la lectura.
-    Solo toca la copia del panel; tarda milisegundos con un par de miles de entradas."""
-    for base, dirs, files in os.walk(str(carpeta)):
-        for d in dirs:
-            p = os.path.join(base, d)
-            try:
-                m = os.lstat(p).st_mode
-                if not os.path.islink(p) and m & 0o700 != 0o700:
-                    os.chmod(p, m | 0o700)
-            except OSError:
-                pass
-        for f in files:
-            p = os.path.join(base, f)
-            try:
-                m = os.lstat(p).st_mode
-                if os.path.isfile(p) and not os.path.islink(p) and m & 0o600 != 0o600:
-                    os.chmod(p, m | 0o600)
-            except OSError:
-                pass
-
-
-def motivo_rsync(r):
-    """La causa más útil de un rsync que no terminó limpio: la carpeta que no se pudo leer, si la hay."""
-    lineas = [x for x in (r.stderr + "\n" + r.stdout).splitlines() if x.strip()]
-    for x in lineas:
-        m = re.search(r"(/[^:]+): unreadable directory", x) or re.search(r'opendir "([^"]+)" failed', x)
-        if m:
-            return tilde(Path(m.group(1)))
-    falla = next((x for x in lineas if "rror" in x or "denied" in x), lineas[0] if lineas else "rsync terminó con %d" % r.returncode)
-    return falla.replace(str(HOME), "~")[:200]
-
-
-def copiar_knowledge(vault):
-    return subprocess.run(RSYNC + [str(KNOWLEDGE) + "/", str(vault) + "/"], capture_output=True, text=True, timeout=900)
-
-
-def sync_knowledge():
-    """Trae tu Knowledge a vault/. Devuelve (mensajes, si copió)."""
-    vault = ROOT / "vault"
-    estado = estado_carpeta(KNOWLEDGE)
-    if estado != "ok":
-        return aviso_candado(estado)
-    reparar_permisos(vault)
-    r = copiar_knowledge(vault)
-    if r.returncode in (23, 24):   # algo cambió o se borró mientras se copiaba (este rsync da 23): antes de otra vuelta,
-        estado = estado_carpeta(KNOWLEDGE)   # el candado otra vez; si Knowledge se vació a media copia, no se reintenta
-        if estado != "ok":
-            return aviso_candado(estado)
-        r = copiar_knowledge(vault)
-    if r.returncode in (0, 23, 24):
-        STAMP_COPIA.parent.mkdir(parents=True, exist_ok=True)
-        STAMP_COPIA.write_text(str(time.time()))
-    if r.returncode in (0, 24):
-        guardar_avisos([])
-        return ["Copia de Knowledge al día."], True
-    falla = motivo_rsync(r)
-    if r.returncode == 23:
-        # este rsync, si no puede leer una carpeta, no aplica ningún borrado en esa vuelta: el aviso lo dice tal cual
-        msg = ("Copié lo nuevo de tu Knowledge, pero no pude leer %s. Mientras siga así, lo que borres o muevas en "
-               "Knowledge puede seguir en el panel." % falla)
-        guardar_avisos([msg])
-        return [msg], True
-    msg = "No pude copiar tu Knowledge (%s). El panel sigue con lo que ya tenía." % falla
-    guardar_avisos([msg])
-    return [msg], False
+def run_scan():
+    r = subprocess.run([sys.executable, str(ROOT / "scan.py")], capture_output=True, text=True, timeout=1200, cwd=str(ROOT))
+    reload_config()
+    return r
 
 
 def rescan():
@@ -376,11 +295,11 @@ def rescan():
         return 409, {"error": "Ya hay un escaneo en curso."}
     try:
         t0 = time.time()
-        log, copio = sync_knowledge()
-        r = subprocess.run([sys.executable, str(ROOT / "scan.py")], capture_output=True, text=True, timeout=900, cwd=str(ROOT))
-        log.append(r.stdout.strip() or r.stderr[-600:])
+        r = run_scan()
         ok = r.returncode == 0
-        return (200 if ok else 500), {"ok": ok, "log": log, "copio": copio, "seconds": round(time.time() - t0, 1)}
+        log = [x for x in (r.stdout.strip() or r.stderr[-600:]).splitlines() if x.strip()]
+        return (200 if ok else 500), {"ok": ok, "log": log, "seconds": round(time.time() - t0, 1),
+                                      "error": "" if ok else (r.stderr.strip().splitlines() or ["El escaneo falló."])[-1]}
     finally:
         scan_lock.release()
 
@@ -411,14 +330,20 @@ def start_run(body):
         return 429, {"error": "Ya hay %d corridas en curso. Espera a que termine una." % MAX_RUNNING}
     model = MODELS.get(body.get("model"), MODELS["sonnet"])
     effort = body.get("effort") if body.get("effort") in EFFORTS else "medium"
-    cwd = KNOWLEDGE if exists(KNOWLEDGE) else ROOT / "vault"
+    # Claude trabaja parado en el primer espacio encendido y con permiso de leer los demás.
+    roots = [sp["root"] for sp in CFG.active() if exists(sp["root"])]
+    if not roots:
+        return 400, {"error": "No hay ningún espacio encendido con archivos. Revisa moca.config.json."}
+    cwd, extra = roots[0], roots[1:]
     web = bool(body.get("web"))
     tools = READ_ONLY_TOOLS + ("," + WEB_TOOLS if web else "")
     rid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
-    run = {"id": rid, "skill": skill, "prompt": prompt, "model": model, "effort": effort, "web": web, "cwd": str(cwd),
+    run = {"id": rid, "skill": skill, "prompt": prompt, "model": model, "effort": effort, "web": web, "cwd": tilde(cwd),
            "status": "corriendo", "started": time.time(), "ended": None, "result": None, "cost": None, "tokens": None}
     cmd = [cb, "-p", prompt, "--output-format", "json", "--model", model, "--effort", effort,
            "--permission-mode", "default", "--allowedTools", tools]
+    for d in extra:
+        cmd += ["--add-dir", str(d)]
     try:
         proc = subprocess.Popen(cmd, cwd=str(cwd), env=env_with_node(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     except OSError as e:
@@ -487,8 +412,9 @@ def stop_run(rid):
 MIME = {**SimpleHTTPRequestHandler.extensions_map, ".md": "text/plain; charset=utf-8",
         ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
         ".txt": "text/plain; charset=utf-8", ".py": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8"}
-PRIVATE = ("/runs/", "/.cache/", "/bin/", "/.claude/")
-PRIVATE_FILES = ("/server.py", "/scan.py", "/uso.py", "/catalogo.json", "/PENDIENTES.md", "/README.md", "/Abrir MOCA.command")
+# Lo único que entrega el puerto del panel. Todo lo demás (código, configuración, corridas, copias) contesta 404.
+PUBLIC_FILES = ("/", "/index.html", "/brain.html", "/datos/data.js")
+PUBLIC_DIRS = ("/js/", "/css/", "/datos/thumbs/")
 
 
 class Base(SimpleHTTPRequestHandler):
@@ -529,7 +455,7 @@ class Base(SimpleHTTPRequestHandler):
 
 
 class ContentHandler(Base):
-    """Solo sirve tus archivos (vault/, memoria/, externas/). Sin acciones."""
+    """Solo sirve tus archivos: los de un espacio encendido y las memorias de Claude registradas. Sin acciones."""
     port = CONTENT_PORT
 
     def end_headers(self):
@@ -540,6 +466,10 @@ class ContentHandler(Base):
 
     def allowed(self):
         return self.host_ok() and self.top() in READABLE
+
+    def translate_path(self, path):
+        p = safe_path(self.norm())
+        return str(p) if p and p.is_file() else str(ROOT / "__no_existe__")
 
     def send_head(self):
         """Igual que el normal, más carga por partes (Range): los videos necesitan esto para reproducirse y adelantarse."""
@@ -601,8 +531,19 @@ class Handler(Base):
     def end_headers(self):
         # Sin caché vieja: el navegador siempre confirma que tiene la versión actual del panel.
         if not self.path.startswith("/api/"):
-            self.send_header("Cache-Control", "no-store" if self.path.startswith("/js/data.js") else "no-cache")
+            self.send_header("Cache-Control", "no-store" if self.path.startswith("/datos/data.js") else "no-cache")
         super().end_headers()
+
+    def translate_path(self, path):
+        """Los datos del escaneo y las miniaturas viven en la carpeta de datos, que puede estar en otro lado."""
+        upath = self.norm()
+        if upath.startswith("/datos/"):
+            return str(DATOS.joinpath(*[x for x in upath.split("/")[2:] if x]))
+        return super().translate_path(path)
+
+    def public(self):
+        upath = self.norm()
+        return "/." not in upath and (upath in PUBLIC_FILES or upath.startswith(PUBLIC_DIRS))
 
     def same_site_ok(self):
         # Los navegadores mandan Sec-Fetch-Site. Solo se acepta lo que pide el propio panel o una visita directa.
@@ -637,6 +578,8 @@ class Handler(Base):
     def do_HEAD(self):
         if not self.host_ok() or not self.same_site_ok():
             return self.send_error(403, "Solo desde el panel")
+        if not self.public():
+            return self.send_error(404, "No existe")
         return super().do_HEAD()
 
     def do_GET(self):
@@ -650,21 +593,23 @@ class Handler(Base):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        upath = self.norm()
-        if (upath + "/").startswith(PRIVATE) or upath in PRIVATE_FILES or "/." in upath:
-            return self.send_json(404, {"error": "No existe."})
         if not u.path.startswith("/api/"):
+            if not self.public():
+                return self.send_json(404, {"error": "No existe."})
             return super().do_GET()
         q = urllib.parse.parse_qs(u.query)
         if u.path == "/api/health":
-            return self.send_json(200, {"ok": True, "claude": bool(claude_bin()), "node": exists(NODE_BIN / "node"),
-                                        "ffmpeg": exists(NODE_BIN / "ffmpeg"), "knowledge": exists(KNOWLEDGE),
+            return self.send_json(200, {"ok": True, "app": "moca", "claude": bool(claude_bin()), "node": tool("node"), "ffmpeg": tool("ffmpeg"),
+                                        "espacios": [{"id": sp["id"], "nombre": sp["nombre"], "activo": sp["activo"], "existe": exists(sp["src"])} for sp in CFG.spaces],
                                         "running": len(procs), "port": PORT, "contentPort": CONTENT_PORT,
-                                        "escaneando": scan_lock.locked(), "generado": datos_generados(),
-                                        "copia": iso_ts(ultima_copia())})
+                                        "escaneando": scan_lock.locked(), "generado": datos_generados()})
         if u.path == "/api/file":
             code, obj = file_payload((q.get("path") or [""])[0])
             return self.send_json(code, obj)
+        if u.path == "/api/espacios":
+            reload_config()
+            return self.send_json(200, {"espacios": espacios_vivos(), "home": tilde(HOME), "mac": sys.platform == "darwin",
+                                        "sugeridas": [tilde(HOME / d) for d in ("Documents", "Downloads", "Desktop") if exists(HOME / d)]})
         if u.path == "/api/prefs":
             return self.send_json(200, load_prefs())
         if u.path == "/api/correo":
@@ -688,9 +633,11 @@ class Handler(Base):
             p = device_path(str(body.get("path") or ""))
             if not p:
                 return self.send_json(404, {"error": "No encontré ese archivo."})
-            # si ya no está en Knowledge, device_path da la copia del panel: solo se muestra en Finder y se avisa,
-            # porque lo que se edite ahí se borra en la siguiente actualización
-            copia = str(p).startswith(str((ROOT / "vault").resolve()) + os.sep)
+            # en un espacio en modo copia, si el original ya no está, device_path da la copia del panel:
+            # solo se muestra en Finder y se avisa, porque lo que se edite ahí se borra en la siguiente actualización
+            ps = [x for x in str(body.get("path") or "").lstrip("/").split("/") if x]
+            esp = CFG.space(ps[1]) if len(ps) > 2 and ps[0] == "e" else None
+            copia = bool(esp and esp["modo"] == "copia" and not inside(p, esp["src"]))
             reveal = copia or bool(body.get("reveal")) or p.is_dir() or p.suffix.lower() not in SAFE_OPEN_EXT
             args = [OPEN_CMD, "-R", str(p)] if reveal else [OPEN_CMD, str(p)]
             try:
@@ -710,6 +657,10 @@ class Handler(Base):
                 return self.send_json(200, save_prefs(body))
             except OSError as e:
                 return self.send_json(500, {"error": "No pude guardar: %s" % e})
+        if u.path == "/api/espacios/elegir":
+            return self.send_json(*elegir_carpeta(body))
+        if u.path == "/api/espacios":
+            return self.send_json(*editar_espacios(body))
         if u.path == "/api/run":
             code, obj = start_run(body)
             return self.send_json(code, obj)
@@ -722,9 +673,91 @@ class Handler(Base):
 
 
 
+# ---------------- tus espacios desde el panel ----------------
+elegir_lock = threading.Lock()
+
+
+def elegir_carpeta(body):
+    """Abre el selector de carpetas de la Mac y devuelve la que elijas. En otra compu sin él, el panel pide la ruta."""
+    if sys.platform != "darwin" or not shutil.which("osascript"):
+        return 501, {"error": "Aquí no hay selector de carpetas: escribe o pega la ruta."}
+    if not elegir_lock.acquire(blocking=False):
+        return 409, {"error": "Ya hay un selector de carpetas abierto (revisa detrás del navegador)."}
+    try:
+        aviso = str(body.get("aviso") or "Elige la carpeta que quieres que lea MOCA").replace('"', "'")[:120]
+        desde = ""
+        inicio = CFG.path(body["desde"]) if body.get("desde") else None
+        while inicio and not exists(inicio) and inicio != inicio.parent:
+            inicio = inicio.parent
+        if inicio and exists(inicio):
+            desde = ' default location (POSIX file "%s")' % str(inicio).replace('"', "")
+        script = ['-e', 'activate', '-e', 'POSIX path of (choose folder with prompt "%s"%s)' % (aviso, desde)]
+        try:
+            r = subprocess.run(["osascript"] + script, capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            return 408, {"error": "El selector se quedó abierto demasiado tiempo."}
+        if r.returncode != 0:
+            return 200, {"cancelado": True}
+        ruta = r.stdout.strip().rstrip("/") or "/"
+        return 200, {"ruta": tilde(Path(ruta)), "nombre": Path(ruta).name}
+    finally:
+        elegir_lock.release()
+
+
+def editar_espacios(body):
+    """Agregar, quitar, encender, cambiar de carpeta o de modo un espacio. Escribe moca.config.json; el panel
+    actualiza después. Quitar un espacio en modo copia manda su copia a la Papelera (es del panel, no tuya)."""
+    if body.get("accion") == "listo":
+        marcar_revisado()
+        return 200, {"ok": True}
+    sid = config.slug(body.get("id") or "")
+    antes = CFG.space(sid) or next((x for x in CFG.spaces if x["id"] == sid), None)
+    try:
+        ok, msg, extra = config.editar_espacio(CFG, body)
+    except (OSError, ValueError) as e:
+        return 500, {"error": "No pude guardar la configuración: %s" % e}
+    if not ok:
+        return 400, {"error": msg}
+    copia = antes["root"] if antes and antes["modo"] == "copia" else None
+    if copia and (body.get("accion") == "quitar" or (body.get("accion") == "modo" and body.get("modo") == "directo")) and inside(copia, DATOS / "copias") and exists(copia):
+        a_la_papelera(copia)
+    marcar_revisado()
+    reload_config()
+    return 200, {"ok": True, "mensaje": msg, "espacios": espacios_vivos(), **extra}
+
+
+def espacios_vivos():
+    """Cómo están tus espacios ahora mismo (no en el último escaneo): para que el panel los muestre sin esperar."""
+    out = []
+    for x in CFG.spaces:
+        out.append({"id": x["id"], "nombre": x["nombre"], "tipo": x["tipo"], "modo": x["modo"], "activo": x["activo"],
+                    "ruta": tilde(x["src"]), "existe": exists(x["src"]), "copia": x["modo"] == "copia" and exists(x["root"])})
+    return out
+
+
+def marcar_revisado():
+    try:
+        DATOS.mkdir(parents=True, exist_ok=True)
+        (DATOS / "espacios-revisados").write_text(time.strftime("%Y-%m-%d %H:%M") + "\n", "utf-8")
+    except OSError:
+        pass
+
+
+def a_la_papelera(p):
+    papelera = HOME / ".Trash"
+    destino = papelera / ("moca-%s-%s" % (p.name, time.strftime("%Y%m%d-%H%M%S")))
+    try:
+        if exists(papelera):
+            shutil.move(str(p), str(destino))
+        else:
+            shutil.rmtree(str(p))
+    except OSError:
+        pass
+
+
 def load_correo():
     """Resumen de correo que escribe una rutina de Claude. Si no existe, el panel explica cómo conectarlo."""
-    p = ROOT / ".cache" / "correo.json"
+    p = CFG.datos / "correo.json"
     try:
         d = json.loads(p.read_text("utf-8"))
     except OSError:
@@ -738,14 +771,10 @@ def load_correo():
     return d
 
 
-def iso_ts(ts):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts)) if ts else None
-
-
 def datos_generados():
     """La hora del último escaneo, tal como viene en los datos: la página la compara con la suya para saber si hay algo nuevo."""
     try:
-        with open(ROOT / "js" / "data.js", "r", encoding="utf-8") as f:
+        with open(DATOS / "data.js", "r", encoding="utf-8") as f:
             m = re.search(r'"generado":\s*"([^"]+)"', f.read(4096))
         return m.group(1) if m else None
     except OSError:
@@ -757,7 +786,7 @@ PREF_KEYS = {"skills": dict, "skills_archivadas": list, "bandeja_ocultos": list}
 
 
 def prefs_path():
-    return ROOT / ".cache" / "preferencias.json"
+    return CFG.datos / "preferencias.json"
 
 
 def load_prefs():
@@ -793,6 +822,14 @@ def main():
         content = ThreadingHTTPServer(("127.0.0.1", CONTENT_PORT), ContentHandler)
     except OSError as e:
         sys.exit("No pude abrir los puertos %d y %d: %s" % (PORT, CONTENT_PORT, e))
+    if not exists(DATOS / "data.js"):      # primera vez: sin datos no hay nada que mostrar
+        print("Primer escaneo…", flush=True)
+        try:
+            r = run_scan()
+            if r.returncode != 0:
+                print(r.stderr[-600:], flush=True)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print("El primer escaneo falló: %s" % e, flush=True)
     threading.Thread(target=content.serve_forever, daemon=True).start()
     print("MOCA en http://localhost:%d  ·  cierra esta ventana para apagarlo" % PORT, flush=True)
     try:
@@ -808,7 +845,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if "--copiar" in sys.argv[1:]:   # el lanzador la primera vez: misma copia y mismo candado, sin servidor
-        print(sync_knowledge()[0][0])
-        sys.exit(0)
     main()

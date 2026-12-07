@@ -61,7 +61,7 @@ export function tareas() {
 export function agenda(dias = 14) {
   const now = new Date(), hoy0 = new Date(now.toDateString()), lim = new Date(hoy0); lim.setDate(lim.getDate() + dias);
   // dos textos son la misma cosa si uno empieza igual que el otro ("Sesión con Ana" y "Sesión con Ana (datos…)")
-  // …y también si arrancan con las mismas tres palabras el mismo día ("Weekly con Diego · …" y "Weekly con Diego (hora…)")
+  // …y también si arrancan con las mismas tres palabras el mismo día ("Weekly con Ana · …" y "Weekly con Ana (hora…)")
   const tres = z => z.split(' ').slice(0, 3).join(' ');
   const igual = (x, y) => { const a = norm(x), b = norm(y); return a === b || (Math.min(a.length, b.length) >= 12 && (a.startsWith(b) || b.startsWith(a) || (tres(a).length >= 12 && tres(a) === tres(b)))); };
   const evs = [], tareasT = tareas().map(t => t.que);

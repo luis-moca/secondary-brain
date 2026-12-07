@@ -1,0 +1,10 @@
+#!/bin/bash
+# Claude Code para usarlo desde Terminal (por ejemplo, para iniciar sesión una vez con /login).
+# No instala nada: usa el que trae la app de escritorio de Claude y, si no está, el que tengas instalado.
+C=$(ls -d "$HOME/Library/Application Support/Claude/claude-code/"*/*/claude.app/Contents/MacOS/claude 2>/dev/null | sort -V | tail -1)
+[ -z "$C" ] && C=$(command -v claude)
+if [ -z "$C" ]; then echo "No encontré Claude Code: instala la app de Claude o Claude Code." >&2; exit 1; fi
+# La carpeta de Node sale de moca.config.json (herramientas, node_bin), si existe.
+NB=$(cd "$(dirname "$0")/.." && python3 -c "import config; c=config.load(); print(c.node_bin or '')" 2>/dev/null)
+[ -n "$NB" ] && [ -d "$NB" ] && export PATH="$NB:$PATH"
+exec "$C" "$@"

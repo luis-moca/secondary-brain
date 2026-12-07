@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Genera miniaturas reales de tus archivos para que el panel tenga imágenes.
 
-- Páginas HTML: captura con el Chrome sin ventana que instaló HyperFrames.
+- Páginas HTML: captura con un Chrome sin ventana (su carpeta va en moca.config.json, sección herramientas).
 - Word, Excel, PowerPoint y PDF: QuickLook de macOS (qlmanage), lo mismo que usa Finder.
-- Imágenes: se reducen con sips. Videos: un cuadro de en medio con FFmpeg.
+- Imágenes: se reducen con sips. Videos: un cuadro con FFmpeg.
+Si falta alguna de esas herramientas, esas miniaturas no salen y el panel usa portadas de color.
 
-Solo lee los originales. Escribe JPG de 640 px en thumbs/. Si el archivo no cambió, no se vuelve a generar.
+Solo lee los originales. Escribe JPG de 640 px en datos/thumbs/. Si el archivo no cambió, no se vuelve a generar.
 Tiene un tope de tiempo por corrida: lo que falte se completa en el siguiente escaneo.
 """
 import hashlib
@@ -15,10 +16,6 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-OUT = ROOT / "thumbs"
-HOME = Path.home()
-NODE_BIN = HOME / ".local" / "node" / "bin"
 QL_EXT = {"pdf", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "key", "numbers", "pages"}
 IMG_EXT = {"png", "jpg", "jpeg", "gif", "webp"}
 VID_EXT = {"mp4", "mov"}
@@ -26,9 +23,21 @@ HTML_EXT = {"html", "htm"}
 WIDTH = 640
 
 
-def chrome_bin():
-    found = sorted((HOME / ".cache" / "hyperframes" / "chrome" / "chrome-headless-shell").glob("*/chrome-headless-shell-*/chrome-headless-shell"))
+def chrome_bin(cfg):
+    d = cfg.chrome_dir
+    if not d:
+        return None
+    try:
+        found = sorted(p for p in d.rglob("chrome-headless-shell") if p.is_file())
+    except OSError:
+        found = []
     return str(found[-1]) if found else None
+
+
+def ffmpeg_bin(cfg):
+    if cfg.node_bin and (cfg.node_bin / "ffmpeg").exists():
+        return str(cfg.node_bin / "ffmpeg")
+    return shutil.which("ffmpeg")
 
 
 def name_for(key):
@@ -72,9 +81,8 @@ def shot_quicklook(batch, tmp):
     return ok
 
 
-def shot_video(src, dst, tmp):
-    ffmpeg = NODE_BIN / "ffmpeg"
-    if not ffmpeg.exists():
+def shot_video(ffmpeg, src, dst, tmp):
+    if not ffmpeg:
         return shot_quicklook([(src, dst)], tmp) == 1
     png = tmp / "frame.png"
     if png.exists():
@@ -89,9 +97,10 @@ def shot_video(src, dst, tmp):
     return False
 
 
-def build(items, budget=150):
-    """items: [(clave, ruta absoluta, extensión)]. Devuelve {clave: 'thumbs/xxxx.jpg'} de las que existen al terminar."""
-    OUT.mkdir(exist_ok=True)
+def build(cfg, items, budget=150):
+    """items: [(clave, ruta absoluta, extensión)]. Devuelve {clave: 'datos/thumbs/xxxx.jpg'} de las que existen al terminar."""
+    OUT = cfg.datos / "thumbs"
+    OUT.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     result, todo = {}, []
     wanted = set()
@@ -106,7 +115,7 @@ def build(items, budget=150):
         except OSError:
             continue
         if fresh:
-            result[key] = "thumbs/" + dst.name
+            result[key] = "datos/thumbs/" + dst.name
         else:
             todo.append((key, src, ext, dst))
     for f in OUT.glob("*.jpg"):          # limpia las de archivos que ya no existen
@@ -114,7 +123,7 @@ def build(items, budget=150):
             f.unlink()
     made = skipped = 0
     if todo:
-        chrome = chrome_bin()
+        chrome, ffmpeg = chrome_bin(cfg), ffmpeg_bin(cfg)
         tmp = Path(tempfile.mkdtemp(prefix="moca-thumbs-"))
         try:
             ql = [t for t in todo if t[2] in QL_EXT]
@@ -130,7 +139,7 @@ def build(items, budget=150):
                 shot_quicklook([(t[1], t[3]) for t in batch], tmp)
                 for t in batch:
                     if t[3].exists():
-                        result[t[0]] = "thumbs/" + t[3].name
+                        result[t[0]] = "datos/thumbs/" + t[3].name
                         made += 1
             for key, src, ext, dst in todo:
                 if ext in QL_EXT:
@@ -141,11 +150,11 @@ def build(items, budget=150):
                 if ext in IMG_EXT:
                     ok = to_jpg(src, dst)
                 elif ext in VID_EXT:
-                    ok = shot_video(src, dst, tmp)
+                    ok = shot_video(ffmpeg, src, dst, tmp)
                 else:
                     ok = bool(chrome) and shot_html(chrome, src, dst, tmp)
                 if ok:
-                    result[key] = "thumbs/" + dst.name
+                    result[key] = "datos/thumbs/" + dst.name
                     made += 1
             skipped += len(ql)
         finally:
@@ -154,7 +163,7 @@ def build(items, budget=150):
 
 
 if __name__ == "__main__":
-    vault = ROOT / "vault"
-    items = [("vault/" + p.relative_to(vault).as_posix(), p, p.suffix.lstrip(".")) for p in sorted(vault.rglob("*")) if p.is_file()]
-    _, info = build(items)
-    print(info)
+    import config
+    c = config.load()
+    print("Chrome sin ventana:", chrome_bin(c) or "no está: las páginas HTML salen con portada de color")
+    print("FFmpeg:", ffmpeg_bin(c) or "no está: los videos usan QuickLook")

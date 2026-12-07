@@ -1,0 +1,548 @@
+{
+ "_nota": "Lo que el escáner no puede leer solo de disco. Edítalo a mano y presiona Actualizar en el panel. Las claves que empiezan con _ son notas. Quién eres y qué carpetas se leen va en moca.config.json, no aquí.",
+ "rutinas": {
+  "_fuente": "Horarios de tus tareas programadas de Claude. Las rutinas se detectan solas en la carpeta de Claude; aquí solo se anota el horario, que no está en disco. Pídele a Claude: 'actualiza los horarios de rutinas de MOCA'.",
+  "_ejemplo": {
+   "id": "nombre-de-la-carpeta-de-la-rutina",
+   "nombre": "Nombre para mostrar",
+   "dias": [
+    1,
+    5
+   ],
+   "hora": "08:00",
+   "activa": true,
+   "icono": "radar"
+  },
+  "items": []
+ },
+ "skills": {
+  "_fuente": "Skills que trae Claude Code con sus plugins de fábrica. Las tuyas (carpeta skills de Claude) y las de plugins instalados se agregan solas.",
+  "items": [
+   {
+    "id": "productivity:start",
+    "grupo": "Productividad",
+    "desc": "Arranca el sistema de tareas y memoria",
+    "icono": "play"
+   },
+   {
+    "id": "productivity:task-management",
+    "grupo": "Productividad",
+    "desc": "Tareas en un TASKS.md compartido",
+    "icono": "list-checks"
+   },
+   {
+    "id": "productivity:memory-management",
+    "grupo": "Productividad",
+    "desc": "Memoria de dos niveles: siglas, apodos, contexto",
+    "icono": "brain"
+   },
+   {
+    "id": "productivity:update",
+    "grupo": "Productividad",
+    "desc": "Sincroniza tareas y refresca memoria",
+    "icono": "refresh-cw"
+   },
+   {
+    "id": "data:analyze",
+    "grupo": "Datos",
+    "desc": "Responde preguntas de datos, de un dato a un análisis",
+    "icono": "line-chart"
+   },
+   {
+    "id": "data:build-dashboard",
+    "grupo": "Datos",
+    "desc": "Dashboard HTML con KPIs, filtros y gráficas",
+    "icono": "layout-dashboard",
+    "run": false,
+    "nota": "Crea archivos: úsala en el chat de Claude"
+   },
+   {
+    "id": "data:create-viz",
+    "grupo": "Datos",
+    "desc": "Gráficas de calidad con Python",
+    "icono": "bar-chart-3",
+    "run": false,
+    "nota": "Crea archivos: úsala en el chat de Claude"
+   },
+   {
+    "id": "data:explore-data",
+    "grupo": "Datos",
+    "desc": "Perfila una tabla nueva y su calidad",
+    "icono": "search"
+   },
+   {
+    "id": "data:validate-data",
+    "grupo": "Datos",
+    "desc": "Revisa un análisis antes de compartirlo",
+    "icono": "shield-check"
+   },
+   {
+    "id": "data:statistical-analysis",
+    "grupo": "Datos",
+    "desc": "Tendencias, atípicos y pruebas estadísticas",
+    "icono": "sigma"
+   },
+   {
+    "id": "data:sql-queries",
+    "grupo": "Datos",
+    "desc": "SQL correcto en cualquier dialecto",
+    "icono": "database"
+   },
+   {
+    "id": "design:design-critique",
+    "grupo": "Diseño",
+    "desc": "Crítica de usabilidad y jerarquía",
+    "icono": "eye"
+   },
+   {
+    "id": "design:ux-copy",
+    "grupo": "Diseño",
+    "desc": "Textos de botones, errores y estados vacíos",
+    "icono": "type"
+   },
+   {
+    "id": "design:research-synthesis",
+    "grupo": "Diseño",
+    "desc": "Junta entrevistas en hallazgos y prioridades",
+    "icono": "layers"
+   },
+   {
+    "id": "design:user-research",
+    "grupo": "Diseño",
+    "desc": "Guías de entrevista, encuestas y pruebas",
+    "icono": "users"
+   },
+   {
+    "id": "anthropic-skills:deep-research",
+    "grupo": "Anthropic",
+    "desc": "Investigación con varias fuentes y reporte",
+    "icono": "telescope"
+   },
+   {
+    "id": "anthropic-skills:docs",
+    "grupo": "Anthropic",
+    "desc": "Documentos vivos para compartir y comentar",
+    "icono": "file-text",
+    "run": false,
+    "nota": "Crea archivos: úsala en el chat de Claude"
+   },
+   {
+    "id": "anthropic-skills:xlsx",
+    "grupo": "Anthropic",
+    "desc": "Crea y edita hojas de cálculo",
+    "icono": "sheet",
+    "run": false,
+    "nota": "Crea archivos: úsala en el chat de Claude"
+   },
+   {
+    "id": "anthropic-skills:pptx",
+    "grupo": "Anthropic",
+    "desc": "Presentaciones de PowerPoint",
+    "icono": "presentation",
+    "run": false,
+    "nota": "Crea archivos: úsala en el chat de Claude"
+   },
+   {
+    "id": "anthropic-skills:docx",
+    "grupo": "Anthropic",
+    "desc": "Documentos de Word",
+    "icono": "file-type",
+    "run": false,
+    "nota": "Crea archivos: úsala en el chat de Claude"
+   },
+   {
+    "id": "anthropic-skills:pdf",
+    "grupo": "Anthropic",
+    "desc": "Lee, une y crea PDFs",
+    "icono": "file",
+    "run": false,
+    "nota": "Crea archivos: úsala en el chat de Claude"
+   },
+   {
+    "id": "anthropic-skills:schedule",
+    "grupo": "Anthropic",
+    "desc": "Crea tareas que corren solas",
+    "icono": "alarm-clock",
+    "run": false,
+    "nota": "Necesita conversación: úsala en el chat"
+   },
+   {
+    "id": "anthropic-skills:morning",
+    "grupo": "Anthropic",
+    "desc": "Brief de la mañana",
+    "icono": "sunrise",
+    "run": false,
+    "nota": "Necesita conversación: úsala en el chat"
+   },
+   {
+    "id": "anthropic-skills:skill-creator",
+    "grupo": "Anthropic",
+    "desc": "Crea y mide skills nuevas",
+    "icono": "wand-2",
+    "run": false,
+    "nota": "Necesita conversación: úsala en el chat"
+   },
+   {
+    "id": "anthropic-skills:consolidate-memory",
+    "grupo": "Anthropic",
+    "desc": "Limpia y une memorias duplicadas",
+    "icono": "merge",
+    "run": false,
+    "nota": "Necesita conversación: úsala en el chat"
+   }
+  ]
+ },
+ "apps": {
+  "_fuente": "Conectores de Claude en esta cuenta y su estado. Estados válidos: conectado, otra cuenta, falla, sin autorizar, fuera de Claude. Para una herramienta de tu empresa que Claude no alcanza, agrégala con estado 'fuera de Claude'.",
+  "_ejemplo": {
+   "nombre": "Tu CRM",
+   "estado": "fuera de Claude",
+   "nota": "Acceso tuyo, sin exportar",
+   "icono": "cloud"
+  },
+  "items": [
+   {
+    "nombre": "Google Drive",
+    "estado": "conectado",
+    "icono": "hard-drive",
+    "mcp": [
+     "1ec5f251-ac42-44ec-bd3f-71ea2d94dd44"
+    ]
+   },
+   {
+    "nombre": "Claude Docs",
+    "estado": "conectado",
+    "icono": "file-text",
+    "mcp": [
+     "1a59c906-04da-521d-bda7-7f71b9f9e01c"
+    ]
+   },
+   {
+    "nombre": "Tareas programadas",
+    "estado": "conectado",
+    "icono": "alarm-clock",
+    "mcp": [
+     "scheduled-tasks"
+    ]
+   },
+   {
+    "nombre": "Gmail",
+    "estado": "otra cuenta",
+    "nota": "Conectado a otra cuenta. No se leen correos.",
+    "icono": "mail",
+    "mcp": [
+     "b90854e8-43c2-4fcb-9941-c6660032ec3a"
+    ]
+   },
+   {
+    "nombre": "Navegador de Claude",
+    "estado": "conectado",
+    "icono": "globe",
+    "mcp": [
+     "Claude_Browser"
+    ]
+   },
+   {
+    "nombre": "Chrome",
+    "estado": "conectado",
+    "icono": "chrome",
+    "mcp": [
+     "claude-in-chrome"
+    ]
+   },
+   {
+    "nombre": "Terminal",
+    "estado": "conectado",
+    "icono": "terminal",
+    "mcp": [
+     "terminal"
+    ]
+   },
+   {
+    "nombre": "Google Calendar",
+    "estado": "falla",
+    "nota": "Sin URL configurada",
+    "icono": "calendar"
+   },
+   {
+    "nombre": "Slack",
+    "estado": "sin autorizar",
+    "icono": "slack"
+   },
+   {
+    "nombre": "Notion",
+    "estado": "sin autorizar",
+    "icono": "notebook"
+   },
+   {
+    "nombre": "Asana",
+    "estado": "sin autorizar",
+    "icono": "check-square"
+   },
+   {
+    "nombre": "Figma",
+    "estado": "sin autorizar",
+    "icono": "figma"
+   },
+   {
+    "nombre": "BigQuery",
+    "estado": "sin autorizar",
+    "icono": "database"
+   },
+   {
+    "nombre": "Amplitude",
+    "estado": "sin autorizar",
+    "icono": "activity"
+   }
+  ]
+ },
+ "agenda": {
+  "_fuente": "Fechas anotadas a mano. No hay calendario conectado: el calendario del panel también muestra los pendientes con fecha y las rutinas.",
+  "_ejemplo": {
+   "fecha": "2027-01-15",
+   "titulo": "Algo que no quieres olvidar"
+  },
+  "items": []
+ },
+ "microapps_externas": {
+  "_fuente": "Accesos que quieres tener a la mano en Micro apps: una dirección web, o un archivo de un espacio encendido. Las páginas HTML de tus espacios ya aparecen solas.",
+  "_ejemplo": [
+   {
+    "nombre": "Mi sitio",
+    "desc": "Publicado en la web",
+    "url": "https://ejemplo.com",
+    "icono": "globe"
+   },
+   {
+    "nombre": "Mi tablero",
+    "desc": "Página local",
+    "ruta": "~/Documents/mi-proyecto/index.html",
+    "icono": "layout-dashboard"
+   }
+  ],
+  "items": []
+ },
+ "artifacts_claude": {
+  "_fuente": "Tus artifacts publicados en claude.ai. No se pueden leer de disco: para actualizar la lista pídele a Claude 'actualiza la bandeja de artifacts de MOCA'. Si le pasas el panel a otra persona, deja items vacío.",
+  "items": []
+ },
+ "pendientes": {
+  "_fuente": "Lo que falta para que MOCA funcione como mayordomo: todo conectado y automatizado, tú solo apruebas. 'detecta' marca los que el panel comprueba solo en cada escaneo. quien: Tú o Claude.",
+  "items": [
+   {
+    "area": "Base",
+    "titulo": "Node y FFmpeg en tu carpeta personal",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "Se instalan sin ser administrador en la carpeta que diga moca.config.json (herramientas, node_bin). Se quitan borrando esa carpeta",
+    "desbloquea": "Miniaturas de video y herramientas de video sin permisos de administrador",
+    "detecta": "node_ffmpeg"
+   },
+   {
+    "area": "Base",
+    "titulo": "Servidor local con acciones reales",
+    "estado": "hecho",
+    "quien": "Claude",
+    "desbloquea": "Abrir archivos en tu compu, actualizar y correr skills desde el panel",
+    "detecta": "server"
+   },
+   {
+    "area": "Base",
+    "titulo": "Tu nombre y tu rol en la configuración",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "Abre moca.config.json y llena dueno: nombre y rol. Con el nombre el panel sabe qué pendientes son tuyos",
+    "desbloquea": "Encabezado con tus datos y pendientes bien repartidos",
+    "detecta": "dueno"
+   },
+   {
+    "area": "Base",
+    "titulo": "Iniciar sesión de Claude fuera de la app (una vez)",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "En Terminal: arrastra el archivo bin/claude de la carpeta del panel a la ventana, Enter, escribe /login y sigue los pasos",
+    "desbloquea": "Los botones Correr del panel",
+    "detecta": "claude_login"
+   },
+   {
+    "area": "Base",
+    "titulo": "Node permanente en tu Terminal",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "Agrega a ~/.zshrc una línea export PATH con la carpeta node_bin de moca.config.json por delante",
+    "desbloquea": "Que cualquier sesión de Claude use las herramientas de video sin rodeos",
+    "detecta": "zshrc"
+   },
+   {
+    "area": "Espacios",
+    "titulo": "Tu primer documento propio",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "Guarda cualquier documento en una carpeta de tus espacios y presiona Actualizar",
+    "desbloquea": "Que la esfera empiece a llenarse con piezas tuyas y no con relleno",
+    "detecta": "primer_documento"
+   },
+   {
+    "area": "Espacios",
+    "titulo": "Encender tus otros espacios",
+    "estado": "por decidir",
+    "quien": "Tú",
+    "como": "En el panel, Tus espacios (ícono de lápiz o ⌘K, Mis espacios): agrega tus Documentos, Descargas o cualquier carpeta, o enciende las apagadas",
+    "desbloquea": "Trabajo, proyectos y vida personal en un solo mapa",
+    "detecta": "espacios_encendidos"
+   },
+   {
+    "area": "Conexiones",
+    "titulo": "Correo",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "En claude.ai, Configuración, Conectores: conecta el correo que quieres que Claude lea",
+    "desbloquea": "Panel de correo y resumen diario con lo que necesita respuesta"
+   },
+   {
+    "area": "Conexiones",
+    "titulo": "Calendario",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "En claude.ai, Configuración, Conectores: agrega el conector oficial de tu calendario",
+    "desbloquea": "Calendario real y recordatorios antes de cada junta"
+   },
+   {
+    "area": "Conexiones",
+    "titulo": "Chat del equipo",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "Escribe /mcp en Claude Code y autoriza Slack; si es de una empresa, confirma antes con TI que se permite",
+    "desbloquea": "Avisos y aprobaciones donde ya trabajas"
+   },
+   {
+    "area": "Conexiones",
+    "titulo": "Canal para aprobar desde el celular",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "El chat del equipo directo o un bot de mensajería que te mande el resumen diario",
+    "desbloquea": "Que solo voltees a aprobar sin abrir la compu"
+   },
+   {
+    "area": "Rutinas",
+    "titulo": "Resumen diario de correo",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "Depende de conectar tu correo",
+    "desbloquea": "Lo que necesita respuesta, cada mañana"
+   },
+   {
+    "area": "Rutinas",
+    "titulo": "Rutina silenciosa de vencimientos",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "Revisa tus archivos de pendientes a diario y solo avisa si algo vence en 48 h",
+    "desbloquea": "Que nada se te pase sin llenarte de avisos"
+   },
+   {
+    "area": "Rutinas",
+    "titulo": "Rutina semanal de mejoras",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "Cada viernes revisa tus sesiones y propone qué automatizar; tú apruebas en el panel",
+    "desbloquea": "Que el sistema mejore solo cada semana"
+   },
+   {
+    "area": "Rutinas",
+    "titulo": "Tope de gasto por rutina",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "La vista Rutinas muestra cuánto gasta cada una: ponle tope a la más cara",
+    "desbloquea": "Que una rutina no te coma el límite de uso"
+   },
+   {
+    "area": "Skills",
+    "titulo": "/diseno: tu sistema de diseño",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "Colores, letras y componentes de tus entregables en un solo lugar",
+    "desbloquea": "Entregables consistentes a la primera"
+   },
+   {
+    "area": "Skills",
+    "titulo": "/tono: cómo escribes",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "Junta tus reglas de tono según a quién le escribes",
+    "desbloquea": "Borradores que suenan a ti"
+   },
+   {
+    "area": "Skills",
+    "titulo": "/nota y /calibrar",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "/nota guarda mejoras para después; /calibrar guarda correcciones importantes",
+    "desbloquea": "Que no repitas la misma corrección"
+   },
+   {
+    "area": "Video",
+    "titulo": "HyperFrames instalado",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "Plugin de video para Claude Code: convierte HTML en video. Se instala desde Claude Code",
+    "desbloquea": "Videos cortos para explicar un proceso",
+    "detecta": "hyperframes"
+   },
+   {
+    "area": "Panel",
+    "titulo": "Límites de uso y caché a la vista",
+    "estado": "pendiente",
+    "quien": "Claude",
+    "como": "Una barra en Claude Code que muestre cuánto queda de tu límite",
+    "desbloquea": "Saber cuánto te queda antes de que se acabe"
+   },
+   {
+    "area": "Panel",
+    "titulo": "Acceso desde la web o el celular",
+    "estado": "pendiente",
+    "quien": "Tú",
+    "como": "Opción segura: una red privada hacia tu compu. No se sube a internet: trae tus documentos",
+    "desbloquea": "Ver y aprobar sin estar en la compu"
+   }
+  ]
+ },
+ "skills_notas": {
+  "_fuente": "Notas para skills que se detectan solas pero no conviene correr desde el panel.",
+  "hyperframes:reverse-any-video": {
+   "run": false,
+   "nota": "Requiere HyperFrames Pro: manda tu contenido a HeyGen"
+  },
+  "hyperframes:style-sampling": {
+   "run": false,
+   "nota": "Requiere HyperFrames Pro: manda tu contenido a HeyGen"
+  },
+  "hyperframes:hyperframes": {
+   "run": false,
+   "nota": "Crea archivos y renderiza: úsala en el chat de Claude"
+  },
+  "hyperframes:hyperframes-cli": {
+   "run": false,
+   "nota": "Ejecuta comandos: úsala en el chat de Claude"
+  },
+  "hyperframes:slideshow": {
+   "run": false,
+   "nota": "Crea archivos: úsala en el chat de Claude"
+  },
+  "hyperframes:figma": {
+   "run": false,
+   "nota": "Necesita Figma conectado"
+  },
+  "hyperframes:media-use": {
+   "run": false,
+   "nota": "Crea archivos: úsala en el chat de Claude"
+  },
+  "hyperframes:hyperframes-registry": {
+   "run": false,
+   "nota": "Instala bloques: úsala en el chat de Claude"
+  },
+  "hyperframes:remotion-to-hyperframes": {
+   "run": false,
+   "nota": "Convierte proyectos: úsala en el chat de Claude"
+  }
+ }
+}

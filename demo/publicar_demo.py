@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Arma la demo en línea del panel: una carpeta estática lista para GitHub Pages.
 
-Corre el panel de verdad (archivos de ejemplo, copia, escaneo, miniaturas) en una carpeta temporal con una casa
-vacía, así no entra nada de tu ~/.claude. Luego deja precalculado lo que el servidor contesta (visor de Word,
-Excel, PDF y texto) y agrega js/demo.js, que responde en lugar de server.py. El frontend no cambia.
+Corre el panel de verdad (archivos de ejemplo, configuración de fábrica, escaneo, miniaturas) en una carpeta temporal
+con una casa vacía, así no entra nada de tu compu: ni tu ~/.claude, ni tus carpetas, ni tu configuración. Luego deja
+precalculado lo que el servidor contesta (visor de Word, Excel, PDF y texto) y agrega js/demo.js, que responde en lugar
+de server.py. El frontend no cambia.
 
 Uso:
-    python3 second-brain/publicar_demo.py --salida _site
+    python3 demo/publicar_demo.py --salida _site
 
 Lo corre .github/workflows/demo.yml cada día a las 7:00 (hora de CDMX): fechas y pendientes del demo al día.
 """
@@ -22,12 +23,16 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-PANEL = Path(__file__).resolve().parent
+AQUI = Path(__file__).resolve().parent
+PANEL = AQUI.parent
 CASA_REAL = str(Path.home())
 REPO = "https://github.com/luis-moca/secondary-brain"
 MARCA = ".moca-demo-web"
-FUERA = ["vault", "thumbs", "memoria", "runs", ".cache", "videos", "externas", "data.js", "__pycache__", "*.pyc"]
-SITIO = ["index.html", "brain.html", "js", "css", "vault", "thumbs", "demo-api"]
+# lo que no se copia del panel: lo tuyo (configuración, catálogo, espacios, datos) y lo que no es del panel
+FUERA = ["datos", "espacios", "moca.config.json", "catalogo.json", "MAYORDOMO.md", "CLAUDE.local.md", "REFERENCIA-VIDEO.md",
+         "demo", "media", ".git", ".github", "_site", "__pycache__", "*.pyc", ".DS_Store"]
+SITIO = ["index.html", "brain.html", "js", "css", "datos/data.js", "datos/thumbs", "e", "demo-api"]
+ESPACIO = "documentos"
 
 SHIM = r"""// Solo en la demo en línea: contesta lo que en tu compu contesta server.py.
 (() => {
@@ -35,14 +40,18 @@ SHIM = r"""// Solo en la demo en línea: contesta lo que en tu compu contesta se
   const REPO = '%s';
   const json = (obj, status = 200) => Promise.resolve(new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } }));
   const leer = () => { try { return JSON.parse(localStorage.getItem('moca.prefs') || '{}'); } catch { return {}; } };
+  const no = 'en la demo en línea esto no corre. Clona ' + REPO + ' y ábrelo en tu compu';
   window.fetch = (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     const i = url.pathname.indexOf('/api/');
     if (url.origin !== location.origin || i < 0) return real(input, init);
     const ruta = url.pathname.slice(i), metodo = (init.method || 'GET').toUpperCase(), base = location.pathname.replace(/[^/]*$/, '');
     if (metodo === 'GET') {
-      if (ruta === '/api/health') return json({ ok: true, demo: true, claude: false, node: false, ffmpeg: false, knowledge: true,
-        running: 0, escaneando: false, generado: window.BRAIN && BRAIN.generado, copia: window.BRAIN && BRAIN.generado });
+      if (ruta === '/api/health') return json({ ok: true, app: 'moca', demo: true, claude: false, node: false, ffmpeg: false,
+        running: 0, escaneando: false, generado: window.BRAIN && BRAIN.generado,
+        espacios: (window.BRAIN ? BRAIN.spaces : []).map(s => ({ id: s.id, nombre: s.nombre, activo: s.activo, existe: true })) });
+      if (ruta === '/api/espacios') return json({ mac: false, sugeridas: [], espacios: (window.BRAIN ? BRAIN.spaces : []).map(s =>
+        ({ id: s.id, nombre: s.nombre, tipo: 'carpeta', modo: s.modo, activo: s.activo, ruta: s.ruta, existe: true, copia: false })) });
       if (ruta === '/api/prefs') return json(leer());
       if (ruta === '/api/runs') return json({ runs: [] });
       if (ruta === '/api/correo') return real(base + 'demo-api/correo.json');
@@ -54,11 +63,11 @@ SHIM = r"""// Solo en la demo en línea: contesta lo que en tu compu contesta se
       return json({ error: 'No existe.' }, 404);
     }
     if (ruta === '/api/prefs') { try { localStorage.setItem('moca.prefs', init.body || '{}'); } catch {} return json(JSON.parse(init.body || '{}')); }
-    return json({ error: 'en la demo en línea esto no corre. Clona ' + REPO + ' y ábrelo en tu compu' }, 400);
+    if (ruta === '/api/espacios' && /"listo"/.test(init.body || '')) return json({ ok: true });
+    return json({ error: no }, 400);
   };
 })();
 """ % REPO
-
 
 OVERVIEW = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Secondary Brain · Overview</title><style>html,body{margin:0;height:100%;background:#000}
@@ -132,22 +141,37 @@ def correo_de_ejemplo():
             "mezcla": {"equipo": 14, "clientes": 9, "avisos": 8, "boletines": 6}}
 
 
+def configurar(sitio):
+    """La configuración de fábrica, con un dueño de ejemplo y una sola carpeta: los Documentos (de ejemplo) de la casa vacía."""
+    cfg = json.loads((sitio / "moca.config.ejemplo.json").read_text("utf-8"))
+    cfg["dueno"].update({"nombre": "Alex", "rol": "Tu rol · Tu equipo"})
+    cfg["espacios"] = [{"id": ESPACIO, "nombre": "Documentos", "ruta": "~/Documents", "modo": "directo", "activo": True}]
+    cfg["herramientas"] = {"node_bin": "", "chrome": ""}
+    (sitio / "moca.config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
+    shutil.copyfile(AQUI / "catalogo.demo.json", sitio / "catalogo.json")
+    (sitio / "datos").mkdir()
+    (sitio / "datos" / "espacios-revisados").write_text("demo\n", "utf-8")   # sin la bienvenida de compu nueva
+
+
 def armar(salida):
     with tempfile.TemporaryDirectory() as tmp:
+        tmp = str(Path(tmp).resolve())               # /var es /private/var en Mac: la casa con su ruta real
         casa = Path(tmp) / "casa"                     # casa vacía: ni tu ~/.claude ni tus rutas entran a la demo
-        know, sitio = casa / "Knowledge", casa / "second-brain"
+        docs, sitio = casa / "Documents", casa / "panel"
         casa.mkdir()
         shutil.copytree(PANEL, sitio, ignore=shutil.ignore_patterns(*FUERA))
-        env = dict(os.environ, HOME=str(casa), MOCA_KNOWLEDGE=str(know), MOCA_OPEN="echo")
+        configurar(sitio)
+        env = dict(os.environ, HOME=str(casa), MOCA_OPEN="echo")
+        env.pop("MOCA_CONFIG", None)
         py = sys.executable
-        print(correr([py, "semilla/generar.py", "--destino", str(know)], sitio, env))
-        print(correr([py, "server.py", "--copiar"], sitio, env))
+        print(correr([py, str(AQUI / "semilla" / "generar.py"), "--destino", str(docs)], sitio, env))
         print(correr([py, "scan.py"], sitio, env).splitlines()[0])
 
-        f = sitio / "js" / "data.js"
+        f = sitio / "datos" / "data.js"
         s = f.read_text("utf-8")
         data = json.loads(s[s.index("{"):s.rindex("}") + 1])
         data["usage"] = uso_de_ejemplo(data["routines"])
+        data["primeraVez"] = False
         f.write_text("window.BRAIN = " + json.dumps(data, ensure_ascii=False) + ";\n", "utf-8")
 
         os.environ.update(env)                        # server.py lee su configuración al importarse
@@ -161,6 +185,7 @@ def armar(salida):
             obj.pop("original", None)
             (api / ("%s.json" % n["id"])).write_text(json.dumps(obj, ensure_ascii=False), "utf-8")
         (sitio / "demo-api" / "correo.json").write_text(json.dumps(correo_de_ejemplo(), ensure_ascii=False), "utf-8")
+        shutil.copytree(docs, sitio / "e" / ESPACIO, ignore=shutil.ignore_patterns(".*"))   # los archivos que abre el visor
         (sitio / "js" / "demo.js").write_text(SHIM, "utf-8")
         for page in ("index.html", "brain.html"):
             p = sitio / page
@@ -178,8 +203,11 @@ def armar(salida):
         salida.mkdir(parents=True)
         for x in SITIO:
             src = sitio / x
+            if not src.exists():
+                continue
+            (salida / x).parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if src.is_dir() else shutil.copy2)(src, salida / x)
-        video = PANEL.parent / "media" / "demo.mp4"   # el video del producto en /overview: un clic y se reproduce
+        video = PANEL / "media" / "demo.mp4"   # el video del producto en /overview: un clic y se reproduce
         if video.exists():
             (salida / "overview").mkdir()
             shutil.copy2(video, salida / "overview" / "overview.mp4")

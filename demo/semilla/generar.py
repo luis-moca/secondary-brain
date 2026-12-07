@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Llena la carpeta Knowledge con 589 archivos de ejemplo para ver el panel completo desde el primer día.
+"""Llena una carpeta con 589 archivos de ejemplo para ver el panel completo desde el primer día.
 
 Los archivos son inventados: nombres genéricos (Nota 12, Documento 105, Hoja 33) y personas solo con nombre de pila.
 Imitan un Knowledge real: siete zonas, Markdown, Word, Excel, PDF, imágenes y páginas web, con menciones
 entre archivos y personas para que la esfera tenga conexiones.
 
 Uso:
-    python3 semilla/generar.py              # crea los ejemplos si Knowledge está vacía
-    python3 semilla/generar.py --borrar     # quita solo los ejemplos; lo tuyo no se toca
-    python3 semilla/generar.py --destino /otra/carpeta
+    python3 demo/semilla/generar.py              # crea los ejemplos en ~/Documents/MOCA ejemplos
+    python3 demo/semilla/generar.py --borrar     # quita solo los ejemplos; lo tuyo no se toca
+    python3 demo/semilla/generar.py --destino /otra/carpeta
 """
 import argparse
 import json
@@ -30,9 +30,9 @@ from textos_3 import PARRAFOS as P3  # noqa: E402
 
 PARRAFOS = P1 + P2 + P3
 PANEL = AQUI.parent
-DESTINO = Path(os.environ.get("MOCA_KNOWLEDGE") or PANEL.parent / "Knowledge").expanduser()
+DESTINO = Path(os.environ.get("MOCA_EJEMPLOS") or Path.home() / "Documents" / "MOCA ejemplos").expanduser()
 MARCA = ".moca-ejemplos.json"   # lista de lo que se creó; empieza con punto para que el panel no la muestre
-ESTADO_MARCA = "<!-- ejemplo de MOCA: actualizar_diario.py recorre estas fechas cada día -->"
+ESTADO_MARCA = "<!-- ejemplo de MOCA: la demo en línea regenera estas fechas cada día -->"
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 
 # (carpeta, subcarpetas, cuántos archivos de cada tipo). Total: 589.

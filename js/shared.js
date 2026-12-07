@@ -1,6 +1,11 @@
 // Utilidades compartidas por las dos pantallas. Global: window.UI
 (function () {
-  const B = window.BRAIN;
+  // Si todavía no hay escaneo, el panel abre vacío en vez de romperse.
+  const B = window.BRAIN = Object.assign({
+    generado: new Date().toISOString(), owner: {}, spaces: [], zones: [], folders: {}, nodes: [], memory: [], links: [],
+    densidad: {}, avisos: [], routines: [], skills: [], apps: [], agenda: [], microExt: [], artifacts: [], sinEscanear: !window.BRAIN
+  }, window.BRAIN || {});
+  B.owner = Object.assign({ nombre: '', rol: '', marca: 'MOCA', alias: [] }, B.owner || {});
   // Seguro: si el navegador no está dibujando cuadros (pestaña en segundo plano), se muestra todo sin animación
   // para que nada se quede a medias. También se puede forzar con ?still en la dirección.
   const root = document.documentElement;
@@ -18,21 +23,16 @@
     }, 450);
   }
   B.artifacts = B.artifacts || [];
-  B.pendientes = B.pendientes || { tareas: [], sistema: [] };
+  B.pendientes = Object.assign({ tareas: [], sistema: [], fuentes: [], patrones: [] }, B.pendientes || {});
   B.usage = B.usage || { ok: false };
-  // Las zonas salen del escaneo (catOrder): las de siempre guardan su color y una carpeta nueva trae el suyo (catColor).
-  // Una zona sin archivos no aparece. Un escaneo viejo sin catOrder usa la lista de siempre.
-  const CAT_COLOR = Object.assign({
-    proyectos: '#ff6a2b', sesiones: '#ffb547', notas: '#3fd0ff', saas: '#4f8cff',
-    marketplace: '#2fe0c4', kb: '#a98bff', raiz: '#f2efe9', memoria: '#ffffff'
-  }, B.catColor || {});
-  const CAT_ORDER = (B.catOrder || ['proyectos', 'sesiones', 'notas', 'saas', 'marketplace', 'kb', 'raiz']).slice();
-  B.catLabel = B.catLabel || {};
-  for (const n of B.nodes || []) {
-    if (!CAT_ORDER.includes(n.cat)) CAT_ORDER.push(n.cat);
-    if (!CAT_COLOR[n.cat]) CAT_COLOR[n.cat] = '#cfcac2';
-    if (!B.catLabel[n.cat]) B.catLabel[n.cat] = 'ARCHIVOS';
-  }
+  const D = B.densidad = Object.assign({ esfera: {}, nucleo: {}, mapa: 0 }, B.densidad || {});
+  // Zonas: salen del escaneo (una por carpeta de primer nivel de cada espacio). Aquí no hay ninguna fija.
+  const ZONE_ORDER = B.zones.map(z => z.key);
+  const ZONE = Object.fromEntries(B.zones.map(z => [z.key, z]));
+  ZONE.memoria = { key: 'memoria', label: 'MEMORIA', color: '#ffffff', spaceName: 'Claude', n: B.memory.length };
+  const ZONE_COLOR = new Proxy({}, { get: (_, k) => (ZONE[k] || {}).color || '#cfcac2' });
+  const zlabel = k => (ZONE[k] || {}).label || 'ARCHIVO';
+  const FILL_COLOR = '#6f6b66';   // relleno decorativo: gris, nunca color de zona
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const urlOf = href => String(href).split('/').map(encodeURIComponent).join('/');
 
@@ -64,13 +64,14 @@
   }
   function folderIcon(f) {
     const k = f.toLowerCase();
-    const map = [['transcript', 'mic'], ['persona', 'users'], ['proyecto', 'folder-kanban'], ['entregable', 'package'],
-      ['weekly', 'calendar-days'], ['automatiz', 'zap'], ['fuente', 'library'], ['captura', 'camera'], ['onboarding', 'rocket'],
-      ['farming', 'sprout'], ['qa', 'shield-check'], ['training', 'graduation-cap'], ['money', 'wallet'], ['adoption', 'trending-up'],
-      ['continuidad', 'repeat'], ['herramient', 'wrench'], ['document', 'files'], ['arranque', 'flag'], ['consulta', 'message-square'],
-      ['notas', 'notebook-pen'], ['saas', 'cloud'], ['marketplace', 'store'], ['perfil', 'id-card'], ['cuenta', 'user-cog'],
-      ['reserva', 'calendar-check'], ['listing', 'list-filter'], ['finanza', 'banknote'], ['paciente', 'heart-pulse'],
-      ['caracter', 'settings-2'], ['_kb', 'database'], ['md', 'file-code'], ['chatgpt', 'bot'], ['respaldo', 'archive']];
+    const map = [['transcrip', 'mic'], ['persona', 'users'], ['contacto', 'users'], ['equipo', 'users'], ['cliente', 'handshake'],
+      ['proyecto', 'folder-kanban'], ['entregable', 'package'], ['idea', 'lightbulb'], ['referencia', 'library'], ['diario', 'notebook-pen'],
+      ['semanal', 'calendar-days'], ['automatiz', 'zap'], ['fuente', 'library'], ['captura', 'camera'], ['calidad', 'shield-check'],
+      ['curso', 'graduation-cap'], ['capacit', 'graduation-cap'], ['finanza', 'banknote'], ['factura', 'receipt'], ['venta', 'trending-up'],
+      ['marketing', 'megaphone'], ['legal', 'scale'], ['contrato', 'scale'], ['herramient', 'wrench'], ['document', 'files'],
+      ['plantilla', 'layout-template'], ['consulta', 'message-square'], ['nota', 'notebook-pen'], ['perfil', 'id-card'], ['cuenta', 'user-cog'],
+      ['video', 'clapperboard'], ['render', 'clapperboard'], ['imagen', 'image'], ['foto', 'image'], ['dato', 'database'], ['data', 'database'],
+      ['codigo', 'code'], ['código', 'code'], ['sitio', 'globe'], ['web', 'globe'], ['respaldo', 'archive'], ['archivo', 'archive']];
     for (const [w, i] of map) if (k.includes(w)) return i;
     return 'folder';
   }
@@ -130,12 +131,12 @@
     const words = q.split(/\s+/);
     return new Set(ALL.filter(n => words.every(w => n._q.includes(w))).map(n => n.id));
   }
-  // De una mención dentro de un archivo ("personas/diego.md") al nodo real
+  // De una mención dentro de un archivo ("personas/nombre-apellido.md") al nodo real
   function resolveRef(from, ref) {
     ref = String(ref || '').trim().replace(/^\.\//, '');
     if (!/\.[a-z0-9]{2,5}$/i.test(ref) || /^https?:/i.test(ref)) return null;
     if (PATHMAP[ref]) return PATHMAP[ref];
-    if (from && from.folder && from.folder !== '(raíz)') {
+    if (from && from.folder) {
       const parts = from.folder.split('/');
       for (const seg of ref.split('/')) { if (seg === '..') parts.pop(); else if (seg !== '.') parts.push(seg); }
       if (PATHMAP[parts.join('/')]) return PATHMAP[parts.join('/')];
@@ -231,20 +232,30 @@
     if (!(await api.ready)) return toast(NEED);
     try {
       const j = await api.post('/api/open', { path: n.href, reveal: !!reveal });
-      toast(j.copia ? 'Ya no está en tu Knowledge: te muestro la copia del panel en Finder. Lo que cambies ahí se pierde al actualizar.' : (j.revealed ? 'En Finder: ' : 'Abierto: ') + j.path);
+      toast(j.copia ? 'Ya no está en la carpeta original: te muestro la copia del panel en Finder. Lo que cambies ahí se pierde al actualizar.' : (j.revealed ? 'En Finder: ' : 'Abierto: ') + j.path);
     } catch (e) { toast('No se pudo abrir: ' + e.message); }
   }
-  const realPath = n => n.ruta || (n.href && n.href.startsWith('vault/') ? (B.knowledgeDir || 'Knowledge') + '/' + n.path : n.path);
+  const realPath = n => n.ruta || n.path;
   async function rescan(btn) {
     if (!(await api.ready)) { location.reload(); return; }
     if (btn) btn.classList.add('busy');
-    toast('Actualizando desde tu Knowledge…');
+    toast('Actualizando tus espacios…');
     try {
       const j = await api.post('/api/rescan');
       toast(`Actualizado en ${j.seconds} s. Recargando…`);
       setTimeout(() => location.reload(), 700);
     } catch (e) { toast('No se pudo actualizar: ' + e.message); if (btn) btn.classList.remove('busy'); }
   }
+
+  // Una miniatura que ya no existe (archivo borrado) no deja un icono roto: se quita y queda la portada de color.
+  document.addEventListener('error', e => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || !/datos\/thumbs\//.test(img.getAttribute('src') || '')) return;
+    const cover = img.closest('.cover');
+    if (cover) cover.classList.add('gen', 'lost');
+    const wrap = img.closest('.dprev');
+    (wrap || img).remove();
+  }, true);
 
   // ---------- capas: Esc cierra la de arriba ----------
   const layers = [];
@@ -284,7 +295,7 @@
       if (onQuery) onQuery(q);
       if (!q.trim()) { res.classList.remove('open'); return; }
       res.innerHTML = items.length ? items.map((n, i) => `<div class="r${i === sel ? ' sel' : ''}" data-i="${i}">
-        <span class="dot" style="color:${CAT_COLOR[n.cat]}"></span><div style="min-width:0"><div class="t">${esc(n.title)}</div><div class="p">${esc(n.path)}</div></div></div>`).join('')
+        <span class="dot" style="color:${ZONE_COLOR[n.cat]}"></span><div style="min-width:0"><div class="t">${esc(n.title)}</div><div class="p">${esc(n.path)}</div></div></div>`).join('')
         : `<div class="empty">Sin resultados para “${esc(q)}”.</div>`;
       res.classList.add('open');
     }
@@ -318,7 +329,7 @@
         <button class="x" title="Cerrar (Esc)">${icon('x')}</button>
         <div class="hd">
           <div style="display:flex;gap:6px;flex-wrap:wrap;padding-right:36px">
-            <span class="chip" style="color:${CAT_COLOR[n.cat]};border-color:${CAT_COLOR[n.cat]}55"><span class="dot" style="width:6px;height:6px"></span>${esc(B.catLabel[n.cat] || '')}</span>
+            <span class="chip" style="color:${ZONE_COLOR[n.cat]};border-color:${ZONE_COLOR[n.cat]}55"><span class="dot" style="width:6px;height:6px"></span>${esc(zlabel(n.cat))}</span>
             <span class="chip">${esc(n.ext.toUpperCase())}</span>${n.origen ? `<span class="chip">${esc(n.origen)}</span>` : ''}
           </div>
           <h3>${esc(n.title)}</h3><div class="p">${esc(realPath(n))}</div>
@@ -331,9 +342,9 @@
             <div class="stat"><b>${fdate(n.mtime)}</b><span>modificado</span></div>
           </div>
           ${n.desc ? `<div class="snip">${esc(n.desc)}</div>` : ''}
-          ${n.snippet ? `<div><div class="caps" style="margin-bottom:8px">Vista previa</div><div class="snip" style="border-color:${CAT_COLOR[n.cat]}">${esc(n.snippet)}…</div></div>` : ''}
+          ${n.snippet ? `<div><div class="caps" style="margin-bottom:8px">Vista previa</div><div class="snip" style="border-color:${ZONE_COLOR[n.cat]}">${esc(n.snippet)}…</div></div>` : ''}
           ${n.pieces && n.pieces.length ? `<div><div class="caps" style="margin-bottom:6px">Piezas · ${n.nPieces || n.pieces.length}</div><ul class="pieces">${n.pieces.slice(0, 10).map(p => `<li>${icon('corner-down-right')}${esc(p)}</li>`).join('')}</ul></div>` : ''}
-          ${nb.length ? `<div><div class="caps" style="margin-bottom:6px">Conectado con · ${nb.length}</div><ul>${nb.slice(0, 18).map(m => `<li data-id="${m.id}"><span class="dot" style="color:${CAT_COLOR[m.cat]}"></span><span class="lt">${esc(m.title)}</span><span class="m">${esc(m.ext)}</span></li>`).join('')}</ul></div>` : ''}
+          ${nb.length ? `<div><div class="caps" style="margin-bottom:6px">Conectado con · ${nb.length}</div><ul>${nb.slice(0, 18).map(m => `<li data-id="${m.id}"><span class="dot" style="color:${ZONE_COLOR[m.cat]}"></span><span class="lt">${esc(m.title)}</span><span class="m">${esc(m.ext)}</span></li>`).join('')}</ul></div>` : ''}
         </div>
         <div class="ft">
           <button class="btn accent" data-full>${icon('maximize-2')}Ver completo</button>
@@ -470,7 +481,7 @@
         else body.innerHTML = `<div class="vimg"><img src="${esc(url)}" alt="${esc(n.title)}"></div>`;
       } else if (d.kind === 'needserver') body.innerHTML = emptyState('plug', 'Vista no disponible así', NEED + '.');
       else if (d.kind === 'gone') {
-        body.innerHTML = `<div class="vempty">${icon('file-x')}<b>Este archivo ya no está</b><span>Se borró o se movió después de la última actualización. Actualiza y el panel se acomoda solo: desaparece de la esfera, del mapa y de Artifacts.</span><button class="btn accent" data-rescan>${icon('refresh-cw')}Actualizar ahora</button></div>`;
+        body.innerHTML = `<div class="vempty">${icon('file-x')}<b>Este archivo ya no está</b><span>Se borró o se movió después del último escaneo. Actualiza y el panel se acomoda solo: desaparece de la esfera, del mapa y de Artifacts.</span><button class="btn accent" data-rescan>${icon('refresh-cw')}Actualizar ahora</button></div>`;
         body.querySelector('[data-rescan]').onclick = e => rescan(e.currentTarget);
       }
       else if (d.kind === 'error') body.innerHTML = emptyState('triangle-alert', 'No pude leer el archivo', d.error || '');
@@ -481,11 +492,11 @@
       const my = ++token; clearTimeout(pollTimer);
       show();
       const nb = (ADJ[n.id] || []).map(id => BYID[id]).filter(Boolean).sort((a, b) => (b.deg || 0) - (a.deg || 0));
-      const color = CAT_COLOR[n.cat] || '#fff';
+      const color = ZONE_COLOR[n.cat];
       const tab = n.ext === 'html' || EMBED.has(n.ext);
       side.innerHTML = `
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <span class="chip" style="color:${color};border-color:${color}55"><span class="dot" style="width:6px;height:6px"></span>${esc(n.label || B.catLabel[n.cat] || 'ARCHIVO')}</span>
+          <span class="chip" style="color:${color};border-color:${color}55"><span class="dot" style="width:6px;height:6px"></span>${esc(n.label || zlabel(n.cat))}</span>
           <span class="chip">${esc(String(n.ext).toUpperCase())}</span>${n.origen ? `<span class="chip">${esc(n.origen)}</span>` : ''}
         </div>
         <h3>${esc(n.title)}</h3>
@@ -498,7 +509,7 @@
         </div>
         ${!n.pseudo && opts.onFly ? `<button class="btn" data-fly>${icon('locate-fixed')}Ver en el mapa</button>` : ''}
         ${n.pieces && n.pieces.length ? `<div><div class="caps">Piezas · ${n.nPieces || n.pieces.length}</div><ul class="pieces">${n.pieces.map((p, i) => `<li data-p="${i}">${icon('corner-down-right')}<span class="lt">${esc(p)}</span></li>`).join('')}</ul></div>` : ''}
-        ${nb.length ? `<div><div class="caps">Conectado con · ${nb.length}</div><ul>${nb.slice(0, 40).map(m => `<li data-id="${m.id}"><span class="dot" style="color:${CAT_COLOR[m.cat]}"></span><span class="lt">${esc(m.title)}</span><span class="m">${esc(m.ext)}</span></li>`).join('')}</ul></div>` : ''}`;
+        ${nb.length ? `<div><div class="caps">Conectado con · ${nb.length}</div><ul>${nb.slice(0, 40).map(m => `<li data-id="${m.id}"><span class="dot" style="color:${ZONE_COLOR[m.cat]}"></span><span class="lt">${esc(m.title)}</span><span class="m">${esc(m.ext)}</span></li>`).join('')}</ul></div>` : ''}`;
       head.innerHTML = `<div class="vt"><b>${esc(String(realPath(n)).split('/').pop())}</b><span>${esc(realPath(n))}</span></div>
         <div class="acts">
           <button class="btn accent" data-dev>${icon('external-link')}Abrir en la compu</button>
@@ -526,7 +537,7 @@
       try { data = await loadFile(n); } catch (e) { data = { kind: e.gone ? 'gone' : 'error', error: e.message }; }
       if (my !== token) return;
       renderBody(n, data);
-      if (data.original === false) head.querySelector('.vt').insertAdjacentHTML('beforeend', `<em class="vgone">${icon('triangle-alert')}Ya no está en tu Knowledge: ves la última copia. Actualiza para quitarlo.</em>`);
+      if (data.original === false) head.querySelector('.vt').insertAdjacentHTML('beforeend', `<em class="vgone">${icon('triangle-alert')}Ya no está en la carpeta original: ves la última copia. Actualiza para quitarlo.</em>`);
     }
 
     function drawRun(r) {
@@ -534,8 +545,8 @@
       const running = r.status === 'corriendo';
       const dur = (r.ended || Date.now() / 1000) - r.started;
       side.innerHTML = `
-        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="color:${c};border-color:${c}">${icon(ic, 'i' + (running ? ' spin' : ''), 'style="width:11px;height:11px"')}${esc(r.status.toUpperCase())}</span><span class="chip">SOLO LECTURA</span></div>
-        <h3>${esc(r.skill ? '/' + r.skill : 'Pregunta a tu Knowledge')}</h3>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip" style="color:${c};border-color:${c}">${icon(ic, 'i' + (running ? ' spin' : ''), 'style="width:11px;height:11px"')}${esc(r.status)}</span><span class="chip">solo lectura</span></div>
+        <h3>${esc(r.skill ? '/' + r.skill : 'Pregunta a tus archivos')}</h3>
         <div class="snip">${esc(r.prompt)}</div>
         <div class="dstats">
           <div class="stat"><b>${modelName(r.model)}</b><span>modelo</span></div>
@@ -624,12 +635,12 @@
     const el = document.createElement('div');
     el.className = 'dlg open';
     el.innerHTML = `<div class="dbox">
-      <div class="dh"><span class="ico">${icon(skill ? skill.icono : 'message-circle-question')}</span><div><h3>${skill ? '/' + esc(id.split(':').pop()) + (id.includes(':') ? ` <small class="dorig">${esc(id.split(':')[0])}</small>` : '') : 'Pregúntale a tu Knowledge'}</h3><p>${esc(skill ? skill.desc : 'Claude lee tus archivos y te contesta con lo que encuentre. No edita nada.')}</p></div></div>
-      <textarea rows="4" placeholder="${skill ? 'Qué quieres que haga (opcional). Ejemplo: enfócate en Onboarding' : 'Tu pregunta. Ejemplo: ¿qué le prometí a Diego para el viernes?'}"></textarea>
+      <div class="dh"><span class="ico">${icon(skill ? skill.icono : 'message-circle-question')}</span><div><h3>${skill ? '/' + esc(id.split(':').pop()) + (id.includes(':') ? ` <small class="dorig">${esc(id.split(':')[0])}</small>` : '') : 'Pregúntale a tus archivos'}</h3><p>${esc(skill ? skill.desc : 'Claude lee tus archivos y te contesta con lo que encuentre. No edita nada.')}</p></div></div>
+      <textarea rows="4" placeholder="${skill ? 'Qué quieres que haga (opcional). Ejemplo: enfócate en lo de esta semana' : 'Tu pregunta. Ejemplo: ¿qué quedé de entregar este mes y a quién?'}"></textarea>
       <div class="drow"><span class="caps">Modelo</span>${seg('model', [['haiku', 'Haiku · rápido'], ['sonnet', 'Sonnet'], ['opus', 'Opus · a fondo'], ['fable', 'Fable']])}</div>
       <div class="drow"><span class="caps">Esfuerzo</span>${seg('effort', [['low', 'Bajo'], ['medium', 'Medio'], ['high', 'Alto'], ['xhigh', 'Muy alto'], ['max', 'Máximo']])}</div>
       <label class="dchk"><input type="checkbox" ${pref.web ? 'checked' : ''}><span>Permitir buscar en internet</span></label>
-      <div class="dnote">${icon('shield-check')}<span>Solo lectura: Claude puede leer y buscar en tu Knowledge. No edita archivos ni ejecuta comandos. Corre en segundo plano y consume tu límite de uso.</span></div>
+      <div class="dnote">${icon('shield-check')}<span>Solo lectura: Claude puede leer y buscar en tus espacios encendidos. No edita archivos ni ejecuta comandos. Corre en segundo plano y consume tu límite de uso.</span></div>
       <div class="dwarn" hidden></div>
       <div class="dft"><span class="kbd">⌘ Enter</span><button class="btn" data-x>Cancelar</button><button class="btn accent" data-go>${icon('play')}Correr en segundo plano</button></div></div>`;
     document.body.appendChild(el);
@@ -669,7 +680,7 @@
   // ---------- artifacts ----------
   function nodeFromArtifact(a) {
     if (a.node && BYID[a.node]) return BYID[a.node];
-    return { id: 'a:' + a.href, title: a.titulo, path: a.ruta, ruta: a.ruta, href: a.href, ext: a.tipo, cat: 'raiz', label: 'ARTIFACT', mtime: a.fecha, origen: a.origen, thumb: a.thumb, pieces: [], pseudo: true };
+    return { id: 'a:' + a.href, title: a.titulo, path: a.ruta, ruta: a.ruta, href: a.href, ext: a.tipo, cat: '', label: 'Artifact', mtime: a.fecha, origen: a.origen, thumb: a.thumb, pieces: [], pseudo: true };
   }
   function openArtifact(a, viewer) {
     if (a.url) window.open(a.url, '_blank', 'noopener');
@@ -681,15 +692,20 @@
     'hecho': ['var(--green)', 'circle-check'], 'pendiente': ['var(--accent)', 'circle-dot'], 'listo para crear': ['var(--cyan)', 'wand-sparkles'],
     'bloqueado': ['var(--red)', 'lock'], 'por decidir': ['var(--dim)', 'circle-help']
   };
-  // «Tuyo» = la columna Quién trae tu nombre (owner.nombre de catalogo.json).
-  const esMio = q => { const yo = ((B.owner && B.owner.nombre) || '').trim().toLowerCase(); return !!yo && (q || '').toLowerCase().includes(yo); };
+  // ¿Es del dueño del panel? Sí, si dice "Tú", lo nombra (nombre o alias de la configuración) o no dice de quién es.
+  const OWNER_WORDS = [B.owner.nombre, ...(B.owner.alias || []), 'tu', 'yo', 'mi', 'mio'].map(norm).filter(Boolean);
+  function isMine(quien) {
+    const q = norm(quien).trim();
+    if (!q) return true;
+    return q.split(/[^a-z0-9]+/).some(w => OWNER_WORDS.includes(w)) || OWNER_WORDS.some(w => w.includes(' ') && q.includes(w));
+  }
   function sistemaResumen() {
     const s = B.pendientes.sistema || [];
-    return { total: s.length, hechos: s.filter(i => i.estado === 'hecho').length, tuyos: s.filter(i => i.estado !== 'hecho' && esMio(i.quien)).length };
+    return { total: s.length, hechos: s.filter(i => i.estado === 'hecho').length, tuyos: s.filter(i => i.estado !== 'hecho' && i.quien && isMine(i.quien)).length };
   }
   function checklistHTML() {
     const s = B.pendientes.sistema || [];
-    if (!s.length) return '<div class="rempty">Sin lista. Corre el escaneo.</div>';
+    if (!s.length) return '<div class="rempty">Sin lista. Se llena en catalogo.json, sección pendientes.</div>';
     const areas = [...new Set(s.map(i => i.area))];
     const r = sistemaResumen();
     const byEst = Object.keys(EST).map(k => ({ k, v: s.filter(i => i.estado === k).length, c: EST[k][0] })).filter(x => x.v);
@@ -722,7 +738,7 @@
       for (const a of arts) out.push({ g: 'Artifacts', icon: extIcon(a.tipo), t: a.titulo, s: a.origen + ' · ' + fdate(a.fecha), run: () => opts.onArtifact(a) });
       if (words.length) {
         for (const s of B.skills.filter(s => hit(s.id + ' ' + s.desc)).slice(0, 6)) out.push({ g: 'Skills', icon: s.icono, t: '/' + s.id, s: s.desc, run: () => opts.onSkill(s) });
-        for (const n of search(q, 8)) out.push({ g: 'Archivos', dot: CAT_COLOR[n.cat], t: n.title, s: n.path, run: () => opts.onFile(n) });
+        for (const n of search(q, 8)) out.push({ g: 'Archivos', dot: ZONE_COLOR[n.cat], t: n.title, s: n.path, run: () => opts.onFile(n) });
       }
       return out;
     }
@@ -761,7 +777,7 @@
   // Portada de un artifact o archivo: su miniatura real si existe; si no, una portada generada con su color
   function coverHTML(a, cls = '') {
     const tipo = a.tipo || a.ext || '';
-    const badge = `<span class="cvt">${esc(tipo === 'claude' ? 'CLAUDE.AI' : String(tipo).toUpperCase())}</span>`;
+    const badge = `<span class="cvt">${esc(tipo === 'claude' ? 'claude.ai' : String(tipo).toUpperCase())}</span>`;
     if (a.thumb) return `<div class="cover ${cls}"><img loading="lazy" decoding="async" src="${esc(urlOf(a.thumb))}" alt="">${badge}</div>`;
     return `<div class="cover gen ${cls}" style="--h:${hue(a.titulo || a.title || '')}">${icon(extIcon(tipo), 'cvi')}<span class="cvl">${esc(initials(a.titulo || a.title))}</span>${badge}</div>`;
   }
@@ -809,18 +825,138 @@
       <path class="il-s il-dim" d="M178 62h24a10 10 0 0 0 1-20 14 14 0 0 0-27 3 9 9 0 0 0 2 17z"/></svg>`,
     done: `<svg class="illus" viewBox="0 0 220 96" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle class="il-s" cx="110" cy="48" r="30"/><path class="il-s il-check" d="M96 49l10 10 19-21"/></svg>`
   };
+  ILLUS.vacio = `<svg class="illus" viewBox="0 0 220 96" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path class="il-s il-dim" d="M14 34a6 6 0 0 1 6-6h18l7 8h29a6 6 0 0 1 6 6v30a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6z"/>
+      <path class="il-dash" d="M90 52h34"/><path class="il-s" d="M118 46l7 6-7 6"/>
+      <circle class="il-s" cx="176" cy="50" r="30"/><ellipse class="il-s il-dim" cx="176" cy="50" rx="30" ry="11"/><ellipse class="il-s il-dim" cx="176" cy="50" rx="12" ry="30"/>
+      ${[[160, 38], [190, 44], [172, 66], [184, 30], [164, 58], [196, 60]].map(([x, y], i) => `<circle class="il-dot" style="--i:${i}" cx="${x}" cy="${y}" r="2.6"/>`).join('')}</svg>`;
+  ILLUS.lista = `<svg class="illus" viewBox="0 0 220 96" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <rect class="il-s" x="62" y="10" width="96" height="76" rx="9"/>
+      ${[0, 1, 2].map(i => `<rect class="il-s il-dim" x="76" y="${25 + i * 19}" width="11" height="11" rx="3"/><path class="il-dash" d="M97 ${30.5 + i * 19}h${[44, 30, 38][i]}"/>`).join('')}
+      <path class="il-s il-check" d="M78 30l3 3 5-6"/></svg>`;
   const illus = name => ILLUS[name] || '';
-  // Mini vistas para las micro apps internas
-  const MINI = {
-    'orbit': `<svg class="mini" viewBox="0 0 64 42"><circle class="mn-f" cx="32" cy="21" r="5"/><g class="mn-spin"><ellipse class="mn-s" cx="32" cy="21" rx="24" ry="9"/><circle class="mn-a" cx="56" cy="21" r="2.6"/><circle class="mn-a" cx="8" cy="21" r="2"/></g>${[[20, 12], [44, 30], [26, 31], [40, 11]].map(([x, y], i) => `<circle class="mn-d" style="--i:${i}" cx="${x}" cy="${y}" r="1.6"/>`).join('')}</svg>`,
-    'inbox': `<svg class="mini" viewBox="0 0 64 42"><rect class="mn-s" x="20" y="6" width="34" height="22" rx="3"/><rect class="mn-s mn-bg" x="14" y="11" width="34" height="22" rx="3"/><rect class="mn-s mn-bg mn-hi" x="8" y="16" width="34" height="22" rx="3"/><path class="mn-a2" d="M13 23h14M13 29h22"/></svg>`,
-    'timer': `<svg class="mini" viewBox="0 0 64 42">${[14, 24, 9, 30, 19, 26].map((h, i) => `<rect class="mn-bar" style="--i:${i}" x="${8 + i * 8.6}" y="${36 - h}" width="5.4" height="${h}" rx="1.5"/>`).join('')}<path class="mn-s" d="M5 37h54"/></svg>`,
-    'share-2': `<svg class="mini" viewBox="0 0 64 42"><path class="mn-s" d="M14 12l18 9 18-10M32 21l-8 14M32 21l16 11"/>${[[14, 12], [50, 11], [24, 35], [48, 32]].map(([x, y], i) => `<circle class="mn-d mn-big" style="--i:${i}" cx="${x}" cy="${y}" r="3"/>`).join('')}<circle class="mn-f" cx="32" cy="21" r="4.5"/></svg>`,
-    'chart-gantt': `<svg class="mini" viewBox="0 0 64 42"><path class="mn-s" d="M8 5v32h50"/>${[[13, 9, 22], [22, 18, 26], [31, 27, 20]].map(([x, y, w], i) => `<rect class="mn-bar mn-h" style="--i:${i}" x="${x}" y="${y}" width="${w}" height="5.5" rx="2"/>`).join('')}</svg>`
-  };
-  const mini = name => MINI[name] || '';
+  // Estado vacío con ilustración: lo usa cualquier vista que se quede sin datos.
+  const emptyBig = (kind, title, text, btn) => `<div class="empty-ill big">${illus(kind)}<b>${esc(title)}</b><span>${text}</span>${btn ? `<button class="btn accent" data-empty>${icon(btn[0])}${esc(btn[1])}</button>` : ''}</div>`;
 
-  window.UI = { hue, initials, coverHTML, avatarsHTML, donut, countUp, illus, mini, B, CAT_COLOR, CAT_ORDER, ALL, BYID, ADJ, icon, iconSVGString, extIcon, folderIcon, missingIcons, fdate, ftime, fdatetime, ago, fsize, fnum, fusd, fdur,
+  // ---------- espacios: qué carpetas lee el panel ----------
+  function spacesHTML() {
+    const rows = B.spaces.map(sp => `<div class="sprow ${sp.activo ? '' : 'off'}"><span class="spi">${icon(sp.activo ? (sp.existe ? 'folder-open' : 'folder-x') : 'folder-lock')}</span>
+      <div class="spb"><div class="spt">${esc(sp.nombre)}<span class="chip" style="${sp.activo ? 'color:var(--green);border-color:rgba(62,224,143,.4)' : ''}">${sp.activo ? 'encendido' : 'apagado'}</span><span class="chip">${esc(sp.modo)}</span></div>
+      <div class="spp">${esc(sp.ruta)}</div></div><b class="spn">${sp.activo ? (sp.existe ? sp.archivos.toLocaleString('es-MX') : 'no existe') : '—'}</b></div>`).join('');
+    return `<div class="splist">${rows || '<div class="rempty">No hay espacios en moca.config.json.</div>'}
+      <div class="sprow ${B.memoriaActiva ? '' : 'off'}"><span class="spi">${icon('brain')}</span><div class="spb"><div class="spt">Memoria de Claude<span class="chip" style="${B.memoriaActiva ? 'color:var(--green);border-color:rgba(62,224,143,.4)' : ''}">${B.memoriaActiva ? 'encendido' : 'apagado'}</span></div>
+      <div class="spp">CLAUDE.md, memorias, skills y rutinas</div></div><b class="spn">${B.memoriaActiva ? B.memory.length : '—'}</b></div></div>`;
+  }
+  // Tus espacios: qué carpetas lee el panel. Todo se cambia aquí (agregar, mover, encender, copia o directo);
+  // el servidor reescribe moca.config.json por ti. Las carpetas solo se leen: nada se mueve ni se borra.
+  const SUG_NOMBRE = { Documents: 'Documentos', Downloads: 'Descargas', Desktop: 'Escritorio' };
+  async function spacesModal(opts = {}) {
+    const box = modal(`<h3>TUS ESPACIOS</h3><div class="spwrap"><p class="dim">Cargando…</p></div>`);
+    box.classList.add('spbox');
+    let live = null, sugeridas = [], mac = true, dirty = false, busy = false;
+    const wrap = box.querySelector('.spwrap');
+    const scanInfo = id => (B.spaces || []).find(x => x.id === id) || {};
+    if (await api.ready) {
+      try { const j = await api.get('/api/espacios'); live = j.espacios; sugeridas = j.sugeridas || []; mac = j.mac; } catch (e) { live = null; }
+    }
+    if (!live) {   // sin servidor (página abierta sin MOCA corriendo): solo se muestra, no se edita
+      wrap.innerHTML = `<p>Un espacio es una carpeta que el panel lee.</p>${spacesHTML()}<p class="foot">Para cambiarlos abre MOCA con su lanzador.</p>`;
+      return;
+    }
+    const nombreSug = r => SUG_NOMBRE[r.split('/').pop()] || r.split('/').pop();
+    const corta = r => { const p = r.split('/'); return p.length > 3 ? '…/' + p.slice(-2).join('/') : r; };
+    function row(sp) {
+      const info = scanInfo(sp.id), memoria = sp.tipo === 'claude';
+      const falta = sp.activo && !sp.existe;
+      const vigente = info.ruta === sp.ruta && info.activo && info.existe;   // si cambió desde el último escaneo, aún no hay número
+      const n = memoria ? (B.memoriaActiva ? B.memory.length : null) : (vigente ? info.archivos : null);
+      const sug = falta ? (info.sugerencias || []) : [];
+      return `<div class="sprow ${sp.activo ? '' : 'off'} ${falta ? 'miss' : ''}" data-id="${esc(sp.id)}">
+        <span class="spi">${icon(memoria ? 'brain' : sp.activo ? (sp.existe ? 'folder-open' : 'folder-x') : 'folder-lock')}</span>
+        <div class="spb"><div class="spt">${esc(sp.nombre)}
+          ${memoria ? '' : `<span class="chip">${sp.modo === 'copia' ? 'copia' : 'directo'}</span>`}</div>
+          <div class="spp">${memoria ? 'CLAUDE.md, memorias, skills y rutinas · ' + esc(sp.ruta) : falta ? `Ya no está en <code>${esc(sp.ruta)}</code>${sp.copia ? ' · se muestra la última copia' : ''}` : esc(sp.ruta)}</div>
+          ${sug.length ? `<div class="spsug">¿La moviste? ${sug.map(r => `<button class="btn accent" data-a="usar" data-ruta="${esc(r)}" title="${esc(r)}">${icon('folder-input')}<span>Usar ${esc(corta(r))}</span></button>`).join('')}</div>` : ''}
+          ${falta && !sug.length ? `<div class="spsug">¿La moviste? Elige dónde quedó con <b>Cambiar carpeta</b>.</div>` : ''}
+          <div class="spact">
+            <button class="btn ${sp.activo ? '' : 'accent'}" data-a="activo">${icon(sp.activo ? 'eye-off' : 'eye')}${sp.activo ? 'Apagar' : 'Encender'}</button>
+            ${memoria ? '' : `<button class="btn" data-a="ruta">${icon('folder-search')}Cambiar carpeta</button>
+            <button class="btn" data-a="modo" title="${sp.modo === 'copia' ? 'Leer la carpeta donde está, sin copiar nada (su copia se va a la Papelera)' : 'Traer una copia al panel en cada actualización: sirve si la carpeta vive en un disco externo o quieres llevártela con el panel'}">${icon(sp.modo === 'copia' ? 'link' : 'copy')}${sp.modo === 'copia' ? 'Leer directo' : 'Usar copia'}</button>
+            <button class="btn ghost" data-a="quitar">${icon('trash-2')}Quitar</button>`}
+          </div></div>
+        <b class="spn">${!sp.activo ? '—' : falta ? (sp.copia ? 'copia' : 'no está') : n == null ? '…' : Number(n).toLocaleString('es-MX')}</b></div>`;
+    }
+    function render(msg) {
+      const rutas = new Set(live.filter(x => x.tipo !== 'claude').map(x => x.ruta));
+      const faltan = sugeridas.filter(r => !rutas.has(r));
+      wrap.innerHTML = `${opts.bienvenida || B.primeraVez ? `<div class="spwelcome">${icon('sparkles')}<div><b>Elige qué carpetas lee MOCA.</b> Pueden ser tus Documentos, tus Descargas o cualquier carpeta: se leen donde están, nada se mueve ni se borra. Cada carpeta de adentro se vuelve una zona de la esfera.</div></div>` : '<p>Un espacio es una carpeta que el panel lee, donde esté. Cada carpeta de primer nivel se vuelve una zona de la esfera, con su color.</p>'}
+        <div class="splist">${live.map(row).join('') || '<div class="rempty">Aún no lees ninguna carpeta.</div>'}</div>
+        <div class="spadd"><div class="spadd-t">AGREGAR UNA CARPETA</div>
+          <div class="spadd-r">${faltan.map(r => `<button class="btn" data-add="${esc(r)}">${icon('folder-plus')}${esc(nombreSug(r))}</button>`).join('')}
+            ${mac ? `<button class="btn accent" data-a="elegir">${icon('folder-search')}Elegir otra carpeta…</button>` : ''}</div>
+          <form class="spadd-r spform"><input name="ruta" placeholder="o pega una ruta: ~/Documents/Mi carpeta" autocomplete="off" spellcheck="false" value="${esc(msg && msg.err && msg.ruta || '')}"><button class="btn">${icon('plus')}Agregar</button></form>
+        </div>
+        <div class="spmsg ${msg && msg.err ? 'err' : ''}">${msg ? esc(msg.text) : ''}</div>
+        <div class="spfoot"><span class="dim">${dirty ? 'Cambios guardados en moca.config.json. Actualiza para verlos en la esfera.' : 'Lo que cambies aquí se guarda en moca.config.json.'}</span>
+          <button class="btn ${dirty ? 'accent' : ''}" data-a="listo">${icon(dirty ? 'refresh-cw' : 'check')}${dirty ? 'Listo, actualizar' : 'Listo'}</button></div>`;
+    }
+    async function send(body, ok) {
+      if (busy) return;
+      busy = true; box.classList.add('busy');
+      try {
+        const j = await api.post('/api/espacios', body);
+        live = j.espacios; dirty = true; render({ text: ok || j.mensaje });
+      } catch (e) { render({ text: e.message, err: true, ruta: body.accion === 'agregar' ? body.ruta : '' }); }
+      finally { busy = false; box.classList.remove('busy'); }
+    }
+    async function pick(desde, aviso) {
+      render({ text: 'Abrí el selector de carpetas de tu Mac. Si no lo ves, está detrás del navegador.' });
+      try {
+        const j = await api.post('/api/espacios/elegir', { desde, aviso });
+        if (j.cancelado) { render(); return null; }
+        return j.ruta;
+      } catch (e) { render({ text: e.message, err: true }); return null; }
+    }
+    box.addEventListener('click', async e => {
+      const add = e.target.closest('[data-add]');
+      if (add) return send({ accion: 'agregar', ruta: add.dataset.add, nombre: nombreSug(add.dataset.add) });
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      const a = b.dataset.a, id = b.closest('[data-id]') && b.closest('[data-id]').dataset.id, sp = live.find(x => x.id === id);
+      if (a === 'elegir') { const r = await pick(sugeridas[0]); if (r) send({ accion: 'agregar', ruta: r }); }
+      if (a === 'activo') send({ accion: 'activo', id, activo: !sp.activo });
+      if (a === 'modo') send({ accion: 'modo', id, modo: sp.modo === 'copia' ? 'directo' : 'copia' });
+      if (a === 'usar') send({ accion: 'ruta', id, ruta: b.dataset.ruta }, `“${sp.nombre}” ahora lee ${b.dataset.ruta}.`);
+      if (a === 'ruta') {
+        if (!mac) { const r = prompt(`¿Dónde está ahora “${sp.nombre}”? Pega la ruta de la carpeta:`, sp.ruta); if (r) send({ accion: 'ruta', id, ruta: r }); return; }
+        const r = await pick(sp.ruta, `¿Dónde está ahora “${sp.nombre}”?`); if (r) send({ accion: 'ruta', id, ruta: r }, `“${sp.nombre}” ahora lee ${r}.`);
+      }
+      if (a === 'quitar') {
+        if (b.dataset.seguro) send({ accion: 'quitar', id }, `Quité “${sp.nombre}”. Tu carpeta sigue igual.`);
+        else { b.dataset.seguro = '1'; b.innerHTML = icon('trash-2') + '¿Seguro? Tu carpeta no se toca'; b.classList.add('accent'); }
+      }
+      if (a === 'listo') {
+        await api.post('/api/espacios', { accion: 'listo' }).catch(() => {});
+        B.primeraVez = false;
+        if (dirty) rescan(); else document.querySelector('.modal .x').click();
+      }
+    });
+    box.addEventListener('submit', e => {
+      e.preventDefault();
+      const r = e.target.ruta.value.trim();
+      if (r) send({ accion: 'agregar', ruta: r });
+    });
+    render();
+  }
+  // Marca y avisos: se aplican solos al cargar cualquiera de las dos pantallas.
+  document.addEventListener('DOMContentLoaded', () => {
+    const marca = B.owner.marca || 'MOCA';
+    document.querySelectorAll('[data-marca]').forEach(el => { el.textContent = marca; });
+    document.title = document.title.replace('MOCA', marca);
+    if (B.sinEscanear) toast('Aún no hay escaneo: presiona Actualizar');
+    if (B.primeraVez && !/[?&]still/.test(location.search)) setTimeout(() => spacesModal({ bienvenida: true }), 900);
+  });
+  window.UI = { hue, initials, coverHTML, avatarsHTML, donut, countUp, illus, emptyBig, spacesHTML, spacesModal, isMine, zlabel, ZONE, FILL_COLOR, D, B, ZONE_COLOR, ZONE_ORDER, ALL, BYID, ADJ, icon, iconSVGString, extIcon, folderIcon, missingIcons, fdate, ftime, fdatetime, ago, fsize, fnum, fusd, fdur,
     modelName, norm, search, matchSet, resolveRef, nextRun, todayRuns, toast, copy, api, openDevice, realPath, rescan, modal, urlOf, mountSearch, mountDrawer,
     mountViewer, runs, runDialog, runPref, nodeFromArtifact, openArtifact, sistemaResumen, checklistHTML, EST, mountPalette, esc, MES, DIA, typing };
 })();

@@ -1,13 +1,7 @@
-// Pantalla principal. Lo común a los dos paneles vive en inicio.js (mismo archivo en la copia portátil);
-// aquí van los textos y accesos de este panel.
-import { createOrb } from './orb.js?v=26';
+// Pantalla principal. Lo común a los dos paneles vive en inicio.js; aquí van los textos y accesos de este panel.
+import { createOrb } from './orb.js?v=10';
 import { prefs, panelHead, tareas, mountCalendar, mountCorreo, mountRutinas, mountSkills, mountBandeja, mountSphereHint, mountSync, mountUso } from './inicio.js?v=11';
 const UI = window.UI, B = UI.B, { icon, esc, fnum } = UI;
-// Este escaneo trae una sola fuente de pendientes (ESTADO.md); se acomoda a la forma de lista que usa la pantalla.
-B.pendientes.fuentes = B.pendientes.fuentes || (B.pendientes.fuente ? [{ path: B.pendientes.fuente, nodo: B.pendientes.nodo, n: (B.pendientes.tareas || []).length, mtime: B.pendientes.actualizado }] : []);
-B.pendientes.patrones = B.pendientes.patrones || ['ESTADO.md'];
-(B.pendientes.tareas || []).forEach(t => { t.fuente = t.fuente || B.pendientes.fuente || 'ESTADO.md'; t.nodo = t.nodo || B.pendientes.nodo; });
-B.avisos = B.avisos || [];
 const $ = s => document.querySelector(s);
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -28,38 +22,31 @@ const openNode = id => { const n = UI.BYID[id]; if (n) viewer.open(n); };
 // ---------- título ----------
 $('#who').textContent = [B.owner.nombre, B.owner.rol].filter(Boolean).join('  |  ') || 'Tu panel';
 $('#tools').innerHTML = [
-  ['pencil', 'Cómo se actualiza y se edita', 'edit'], ['search', 'Buscar en tu bandeja de artifacts', 'search'],
-  ...(5 + (B.microExt || []).length > 6 ? [['layout-grid', 'Ver todas tus micro apps', 'grid']] : []), ['refresh-cw', 'Actualizar desde tu Knowledge · escaneado ' + UI.ago(B.generado), 'scan'],
+  ['pencil', 'Tus espacios: qué carpetas lee el panel y cómo se edita', 'spaces'], ['search', 'Buscar en tu bandeja de artifacts', 'search'],
+  ...(5 + (B.microExt || []).length > 6 ? [['layout-grid', 'Ver todas tus micro apps', 'grid']] : []), ['refresh-cw', 'Actualizar tus espacios · escaneado ' + UI.ago(B.generado), 'scan'],
   ['info', 'De dónde salen los datos', 'info'],
-  ...(B.avisos.length ? [['triangle-alert', B.avisos.length === 1 ? 'Un aviso sobre tus datos' : B.avisos.length + ' avisos sobre tus datos', 'warn']] : [])
+  ...(B.avisos.length ? [['triangle-alert', B.avisos.length + ' aviso(s) de la configuración', 'warn']] : [])
 ].map(([i, t, a]) => `<button title="${esc(t)}" data-a="${a}" class="${a === 'warn' ? 'warnb' : ''}">${icon(i)}</button>`).join('');
-const avisosModal = () => UI.modal(`<h3>${B.avisos.length === 1 ? 'Un aviso' : B.avisos.length + ' avisos'} sobre tus datos</h3><ul>${B.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>`);
 
+const NIVEL = { 'secciones': 'secciones, hojas o páginas', 'párrafos': 'párrafos, filas o páginas', 'líneas': 'líneas de texto, filas o páginas' };
 function infoModal() {
+  const e = UI.D.esfera, fuentes = B.pendientes.fuentes;
   UI.modal(`<h3>De dónde sale cada cosa</h3>
   <ul>
-    <li><b>Esfera:</b> cada punto grande es un archivo de tu Knowledge (copia en <code>vault/</code>), ${B.nodes.length.toLocaleString('es-MX')} hoy. Los chicos son sus piezas reales: secciones, páginas, hojas o párrafos. La cáscara punteada y las órbitas son decoración.</li>
+    <li><b>Esfera:</b> cada punto grande es un archivo de tus espacios encendidos (${B.nodes.length.toLocaleString('es-MX')}). Los chicos son piezas reales de esos archivos${e.piezas ? `: hoy ${e.piezas.toLocaleString('es-MX')}, a nivel de ${NIVEL[e.nivel] || 'secciones'}` : ''}. Los grises son relleno decorativo${orb.filler ? ` (${orb.filler.toLocaleString('es-MX')})` : ''}: no son datos y bajan solos conforme agregas documentos.</li>
     <li><b>Anillo:</b> tu bandeja de artifacts. Una bolita por cosa terminada, con su edad abajo (1D = hace un día). La lupa de arriba busca entre todas. Quitar una de la bandeja no borra nada.</li>
-    <li><b>Calendario:</b> las citas con fecha (reuniones, sesiones) de tu <code>${esc(B.pendientes.fuente || 'ESTADO.md')}</code> y de tu agenda, de las próximas dos semanas, por día, y el año en semanas. Las tareas viven en Por hacer y las rutinas en su panel: nada sale dos veces.</li>
-    <li><b>Correo:</b> lo escribe una rutina de Claude en <code>second-brain/.cache/correo.json</code>. Mientras no exista, se ve vacío.</li>
-    <li><b>Por hacer:</b> las tablas de pendientes de tu <code>${esc(B.pendientes.fuente || 'ESTADO.md')}</code>, tal cual.</li>
-    <li><b>Rutinas y skills:</b> tus tareas programadas de Claude y tus skills. El modelo y el esfuerzo de cada skill se guardan en <code>second-brain/.cache/preferencias.json</code>.</li>
+    <li><b>Calendario:</b> tus citas con fecha (reuniones, sesiones) de las próximas dos semanas, por día, y el año en semanas. Las tareas viven en Por hacer y las rutinas en su panel: nada sale dos veces. Si quieres ver la hora de otras ciudades, anótalas en <code>moca.config.json</code> (sección <code>relojes</code>).</li>
+    <li><b>Correo:</b> lo escribe una rutina de Claude en <code>datos/correo.json</code>. Sin esa rutina, el panel dice cómo conectarla.</li>
+    <li><b>Por hacer:</b> las casillas sin marcar y las tablas de pendientes de ${fuentes.length ? fuentes.map(f => `<code>${esc(f.path)}</code>`).join(', ') : 'cualquier archivo de pendientes en tus espacios'}.</li>
+    <li><b>Rutinas y skills:</b> tus tareas programadas de Claude y tus skills. El modelo y el esfuerzo de cada skill se guardan en <code>datos/preferencias.json</code>.</li>
     <li><b>Uso:</b> tokens reales, leídos de los registros de tus sesiones de Claude en esta compu.</li>
   </ul>
-  <p>Escaneado: ${UI.fdatetime(B.generado)}.</p>`);
+  <p>Escaneado: ${UI.fdatetime(B.generado)}. Qué carpetas se leen: <code>moca.config.json</code>. Horarios, apps y lo publicado: <code>catalogo.json</code>.</p>`);
 }
-const editModal = () => UI.modal(`<h3>Cómo se actualiza y se edita</h3>
-  <ul>
-    <li><b>Datos:</b> el botón de actualizar trae lo nuevo de <code>${esc(B.knowledgeDir || 'Knowledge')}</code> y reescanea: lo que borres o muevas desaparece del panel y una carpeta nueva sale como zona nueva. Tu carpeta original solo se lee. Si Knowledge no está o aparece vacío, el panel conserva la última copia y te avisa.</li>
-    <li><b>Horarios de rutinas, apps, agenda y pendientes de conexión:</b> están en <code>catalogo.json</code>. Edítalo y actualiza.</li>
-    <li><b>Pendientes de trabajo:</b> salen de <code>${esc(B.pendientes.fuente || 'ESTADO.md')}</code>. Se editan ahí.</li>
-    <li><b>Abrir en la compu:</b> abre el original de tu Knowledge. Si ya no está, te muestra la copia del panel en Finder y te avisa: lo que cambies ahí se pierde al actualizar.</li>
-    <li><b>Correr skills:</b> Claude trabaja en segundo plano en modo solo lectura.</li>
-  </ul>`);
-function butlerModal() { UI.modal(`<h3>Modo mayordomo</h3><p>Lo que falta para que todo esté conectado y automatizado, y tú solo apruebes.</p>${UI.checklistHTML()}<p class="foot">También está en el archivo PENDIENTES.md de la carpeta del panel.</p>`); }
+function butlerModal() { UI.modal(`<h3>Modo mayordomo</h3><p>Lo que falta para que todo esté conectado y automatizado, y tú solo apruebes.</p>${UI.checklistHTML()}<p class="foot">También está en el archivo MAYORDOMO.md de la carpeta del panel.</p>`); }
 const connectModal = (kind, title, steps) => UI.modal(`<h3>${title}</h3><div class="illbox">${UI.illus(kind)}</div><div class="steps">${steps.map((s, i) => `<div><b>${i + 1}</b><span>${s}</span></div>`).join('')}</div>`);
-const mailModal = () => connectModal('mail', 'Conectar tu correo', ['En claude.ai, entra a Configuración y luego a Conectores. Conecta tu correo (por ejemplo, Gmail).', 'Crea una rutina diaria en Claude que lea tu correo y escriba el resumen en <code>second-brain/.cache/correo.json</code>, con <code>total24h</code>, <code>marcados</code> (asunto, de, hace), <code>mezcla</code> (tipo: número) y <code>sincronizado</code>.', 'En cuanto exista el archivo, este panel lo muestra.']);
-const calModal = () => connectModal('calendar', 'Conectar tu calendario', ['Revisa si Google Calendar ya aparece en tus conectores de Claude.', 'En claude.ai, Configuración, Conectores: agrega el conector oficial de Google Calendar.', 'Dile a Claude: “conecta mi calendario a MOCA”. Mientras, aquí ves las fechas de tu ESTADO.md y tus rutinas.']);
+const mailModal = () => connectModal('mail', 'Conectar tu correo', ['En claude.ai, entra a Configuración y luego a Conectores, y conecta el correo que quieres que Claude lea.', 'Crea una rutina diaria en Claude que lea tu correo y escriba el resumen en <code>datos/correo.json</code> de esta carpeta, con <code>total24h</code>, <code>marcados</code> (asunto, de, hace), <code>mezcla</code> (tipo: número) y <code>sincronizado</code>.', 'El formato completo está en el README. En cuanto exista el archivo, este panel lo muestra.']);
+const calModal = () => connectModal('calendar', 'Conectar tu calendario', ['En claude.ai, entra a Configuración y luego a Conectores.', 'Agrega el conector oficial de tu calendario.', 'Dile a Claude: “conecta mi calendario a MOCA”. Mientras, “lo que sigue” sale de tus pendientes con fecha y tus rutinas.']);
 function pendModal() {
   const f = B.pendientes.fuentes;
   UI.modal(`<h3>De dónde salen tus pendientes</h3>
@@ -72,12 +59,12 @@ function pendModal() {
 
 // ---------- micro apps ----------
 const apps = [
-  { nombre: 'Second Brain', desc: 'Tu Knowledge como mapa vivo', href: 'brain.html', icono: 'orbit', c: 'var(--accent)' },
-  { nombre: 'Artifacts', desc: `${B.artifacts.length} cosas que Claude te hizo`, href: 'brain.html?view=artifacts', icono: 'inbox', c: 'var(--amber)' },
+  { nombre: 'Second Brain', desc: 'Tus archivos como mapa vivo', href: 'brain.html', icono: 'orbit', c: 'var(--accent)' },
+  { nombre: 'Artifacts', desc: B.artifacts.length ? `${B.artifacts.length} cosas terminadas` : 'Tu bandeja de lo terminado', href: 'brain.html?view=artifacts', icono: 'inbox', c: 'var(--amber)' },
   { nombre: 'Uso y rutinas', desc: 'Cuánto gasta cada una', href: 'brain.html?view=routines', icono: 'timer', c: 'var(--cyan)' },
   { nombre: 'Mapa 2D', desc: 'Fuerza, círculo, panal y anillos', href: 'brain.html?view=map', icono: 'share-2', c: 'var(--violet)' },
   { nombre: 'Línea de tiempo', desc: 'Qué cambió y cuándo', href: 'brain.html?view=timeline', icono: 'chart-gantt', c: 'var(--teal)' },
-  ...B.microExt.filter(m => m.url || m.href).map(m => ({ nombre: m.nombre, desc: m.desc || '', href: m.url || UI.urlOf(m.href), icono: m.icono || 'app-window', ext: true, c: 'var(--blue)' }))
+  ...B.microExt.map(m => ({ nombre: m.nombre, desc: m.desc || '', href: m.url, node: m.node, icono: m.icono || 'app-window', ext: !!m.url, c: 'var(--blue)' }))
 ];
 let expanded = false;
 function renderApps() {
@@ -86,7 +73,7 @@ function renderApps() {
       <span class="acc-i" style="--c:${a.c}">${icon(a.icono)}</span><span class="acc-b"><b>${esc(a.nombre)}</b><i>${esc(a.desc)}</i></span>${icon(a.ext ? 'arrow-up-right' : 'chevron-right', 'i acc-a')}</a>`).join('')}</div>`;
   $('#p-apps').querySelectorAll('[data-node]').forEach(el => el.onclick = e => { e.preventDefault(); openNode(el.dataset.node); });
   if ($('#expand')) $('#expand').onclick = () => { expanded = !expanded; renderApps(); };
-  $('#addapp').onclick = () => UI.copy(`Agrega un acceso nuevo a mi panel MOCA (carpeta second-brain de MOCA, archivo catalogo.json, sección microapps_externas). Quiero que apunte a: `, 'Prompt copiado: pégalo en Claude y completa la idea');
+  $('#addapp').onclick = () => UI.copy(`Agrega un acceso nuevo a mi panel MOCA (carpeta ${B.panel || 'del panel'}, archivo catalogo.json, sección microapps_externas). Quiero que apunte a: `, 'Prompt copiado: pégalo en Claude y completa la idea');
 }
 renderApps();
 
@@ -158,8 +145,7 @@ $('#tools').addEventListener('click', e => {
   if (a === 'grid') { expanded = true; renderApps(); }
   if (a === 'scan') UI.rescan(b);
   if (a === 'info') infoModal();
-  if (a === 'edit') editModal();
-  if (a === 'warn') avisosModal();
+  if (a === 'spaces' || a === 'warn') UI.spacesModal();
 });
 
 renderPanel();
@@ -180,10 +166,11 @@ const palette = UI.mountPalette({
     { icon: 'timer', label: 'Uso y rutinas', keys: 'tokens gasto', run: () => { location.href = 'brain.html?view=routines'; } },
     { icon: 'zap', label: 'Todas las skills', run: () => { location.href = 'brain.html?view=skills'; } },
     { icon: 'share-2', label: 'Mapa 2D', keys: 'fuerza circulo hex anillos', run: () => { location.href = 'brain.html?view=map'; } },
-    { icon: 'message-circle-question', label: 'Preguntarle a mi Knowledge', keys: 'claude correr', run: () => UI.runDialog(null) },
+    { icon: 'message-circle-question', label: 'Preguntarle a mis archivos', keys: 'claude correr', run: () => UI.runDialog(null) },
     { icon: 'list-checks', label: 'Pendientes para el modo mayordomo', keys: 'conectar falta', run: butlerModal },
+    { icon: 'folder-tree', label: 'Mis espacios', keys: 'carpetas zonas agregar encender', run: () => UI.spacesModal() },
     { icon: 'wand-sparkles', label: 'Crear una skill nueva', keys: 'skill creator', run: () => UI.copy('/anthropic-skills:skill-creator', 'Copiado /skill-creator: pégalo en Claude') },
-    { icon: 'refresh-cw', label: 'Actualizar desde mi Knowledge', keys: 'reescanear escanear', run: () => UI.rescan() },
+    { icon: 'refresh-cw', label: 'Actualizar mis espacios', keys: 'reescanear escanear', run: () => UI.rescan() }
   ],
   onFile: n => viewer.open(n),
   onArtifact: a => UI.openArtifact(a, viewer),

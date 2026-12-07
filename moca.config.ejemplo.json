@@ -1,0 +1,221 @@
+{
+ "_nota": "Configuración de MOCA. Edita este archivo y presiona Actualizar en el panel (o corre python3 scan.py). Las claves que empiezan con _ son notas: el panel las ignora. Las rutas pueden empezar con ~ (tu carpeta de usuario) o ser relativas a esta carpeta.",
+ "dueno": {
+  "_nota": "nombre: con ese nombre el panel reconoce qué pendientes son tuyos. alias: otras formas en que apareces escrito (apodo, iniciales). rol: texto libre que sale en el encabezado; puede ir vacío.",
+  "nombre": "",
+  "alias": [],
+  "rol": "",
+  "marca": "MOCA"
+ },
+ "puertos": {
+  "panel": 8775,
+  "archivos": 8776
+ },
+ "espacios": [
+  {
+   "id": "documentos",
+   "nombre": "Documentos",
+   "ruta": "~/Documents",
+   "modo": "directo",
+   "activo": true
+  },
+  {
+   "id": "descargas",
+   "nombre": "Descargas",
+   "ruta": "~/Downloads",
+   "modo": "directo",
+   "activo": false
+  },
+  {
+   "id": "personal",
+   "nombre": "Personal",
+   "ruta": "espacios/personal",
+   "modo": "directo",
+   "activo": true
+  },
+  {
+   "_nota": "La memoria de Claude: tus CLAUDE.md, memorias por proyecto, skills y rutinas. Es el núcleo blanco de la esfera y de aquí sale la medición de tokens. carpetas: subcarpetas de ~/.claude con notas tuyas que también cuentan como memoria.",
+   "id": "claude",
+   "nombre": "Memoria de Claude",
+   "tipo": "claude",
+   "ruta": "~/.claude",
+   "carpetas": [],
+   "activo": true
+  }
+ ],
+ "_modos": "modo directo: el panel lee la carpeta donde está, sin copiar nada. modo copia: en cada actualización trae una copia a datos/copias/<id> y trabaja sobre ella (sirve si la carpeta original vive en un disco externo o si quieres llevarte los documentos junto con el panel). La copia solo va del original hacia aquí, nunca al revés. Si el original no está (otra compu, disco desconectado) o aparece vacío, se queda la última copia y el panel lo avisa.",
+ "ignorar": [
+  ".*",
+  "node_modules",
+  "__pycache__",
+  "venv",
+  "dist",
+  "*.pyc",
+  "*.zip",
+  "*.bin",
+  "*.dmg",
+  "*.pkg",
+  "*.lock",
+  "*.map",
+  "Icon\r",
+  "Thumbs.db"
+ ],
+ "max_archivos_por_espacio": 5000,
+ "pendientes": {
+  "_nota": "De qué archivos se leen tus pendientes. Sirve cualquier Markdown con esos nombres en cualquier espacio. Se leen las casillas sin marcar (- [ ] tarea @quien 20 nov) y las tablas con una columna de qué.",
+  "archivos": [
+   "PENDIENTES.md",
+   "TAREAS.md",
+   "TODO.md",
+   "TASKS.md",
+   "ESTADO.md",
+   "pendientes-*.md"
+  ],
+  "secciones": [
+   "pendiente",
+   "por hacer",
+   "tarea",
+   "to do",
+   "todo",
+   "siguiente"
+  ],
+  "columnas": {
+   "que": [
+    "qué",
+    "que",
+    "tarea",
+    "pendiente",
+    "actividad",
+    "acción",
+    "accion",
+    "task"
+   ],
+   "cuando": [
+    "cuándo",
+    "cuando",
+    "fecha",
+    "vence",
+    "para cuándo",
+    "para cuando",
+    "due"
+   ],
+   "quien": [
+    "quién",
+    "quien",
+    "de quién",
+    "de quien",
+    "responsable",
+    "dueño",
+    "owner"
+   ],
+   "estado": [
+    "estado",
+    "status",
+    "estatus"
+   ]
+  },
+  "hecho": [
+   "hecho",
+   "hecha",
+   "listo",
+   "lista",
+   "terminado",
+   "terminada",
+   "cerrado",
+   "cerrada",
+   "completado",
+   "done",
+   "✅"
+  ]
+ },
+ "conexiones": {
+  "_nota": "Los archivos dentro de carpetas con estos nombres se tratan como personas: si otro archivo menciona su nombre, se dibuja una conexión.",
+  "carpetas_personas": [
+   "personas",
+   "contactos",
+   "equipo",
+   "clientes",
+   "people"
+  ]
+ },
+ "artifacts": {
+  "_nota": "Qué cuenta como artifact (algo terminado que vale la pena encontrar rápido): las páginas HTML, los videos, y los documentos dentro de carpetas con estos nombres. carpetas_viejas: lo que esté ahí se marca como respaldo.",
+  "carpetas": [
+   "entregables",
+   "artifacts",
+   "salidas",
+   "publicado",
+   "renders",
+   "deliverables",
+   "weeklys"
+  ],
+  "carpetas_viejas": [
+   "respaldo",
+   "respaldos",
+   "archivo",
+   "backup",
+   "old"
+  ],
+  "_fuente": "Material o código fuente, no entregables: nada de lo que esté dentro de estas carpetas entra a la bandeja. Sirve * como comodín (captura*). Cualquier carpeta que empiece con guion bajo (_footage, _sin-usar) es material de trabajo. fuente_de_sitio: lo mismo, pero solo dentro de un sitio. Un sitio es una carpeta con index.html: cuenta una sola vez, con el título de su página, y sus otras páginas no cuentan aparte.",
+  "fuente": [
+   "assets",
+   "media",
+   "img",
+   "images",
+   "fonts",
+   "fuentes",
+   "_sin-usar",
+   "sin-usar",
+   "src",
+   "lib",
+   "node_modules",
+   "dist",
+   "build",
+   "compositions",
+   "_kit",
+   "_piezas",
+   "sfx",
+   "music",
+   "captura*",
+   "respaldo",
+   "backup",
+   "_*",
+   "footage",
+   "raw",
+   "stock",
+   "b-roll",
+   "broll"
+  ],
+  "fuente_de_sitio": [
+   "video",
+   "videos"
+  ],
+  "_proyecto_video": "Una carpeta con alguna de estas marcas es un proyecto de video: sus páginas son código y no cuentan; entran solo sus videos dentro de las carpetas de salidas, con el nombre del proyecto.",
+  "proyecto_video": {
+   "marcas": [
+    "hyperframes.json",
+    "compositions",
+    "renders"
+   ],
+   "salidas": [
+    "renders"
+   ]
+  }
+ },
+ "densidad": {
+  "_nota": "Cuántos puntos tiene la esfera. Con pocos archivos se usan piezas reales más finas (párrafos, líneas) y lo que falte se completa con relleno decorativo gris. mapa: lo mismo para el mapa 2D.",
+  "particulas": 7500,
+  "mapa": 900
+ },
+ "_relojes": "Relojes de otras ciudades en el calendario, hasta tres. Vacío: sin relojes. Para agregar uno: {\"ciudad\": \"Madrid\", \"zona\": \"Europe/Madrid\"} (zona = nombre IANA).",
+ "relojes": [],
+ "herramientas": {
+  "_nota": "Dónde están Node, FFmpeg y el Chrome sin ventana para las miniaturas. Si no existen, el panel funciona igual, con portadas de color.",
+  "node_bin": "~/.local/node/bin",
+  "chrome": "~/.cache/hyperframes/chrome"
+ },
+ "datos": "datos",
+ "catalogo": "catalogo.json",
+ "_espacios": "Tus espacios se cambian desde el panel (Tus espacios: agregar, quitar, encender, cambiar de carpeta). También puedes editarlos aquí. ruta: con ~ al inicio sirve en cualquier compu. ignorar (opcional): rutas dentro del espacio que no se leen, como [\"Videos\"]. La primera vez que abres el panel ya lee tus Documentos.",
+ "_zonas": "Opcional: nombre y color fijos para una zona. Ejemplo: \"zonas\": {\"documentos/Trabajo\": {\"nombre\": \"Trabajo\", \"color\": \"#ff6a2b\"}}"
+}

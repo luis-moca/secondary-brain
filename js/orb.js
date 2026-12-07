@@ -1,5 +1,7 @@
-// Esfera 3D de partículas. Cada partícula grande es un archivo real; las chicas son sus piezas
-// (secciones, páginas, hojas o párrafos). El núcleo es la memoria de Claude.
+// Esfera 3D de partículas. Cada partícula grande es un archivo real; las chicas de color son sus piezas reales
+// (secciones, párrafos, líneas, hojas, filas o páginas: qué tan finas, lo decide el escáner según cuántos archivos hay).
+// El núcleo es la memoria de Claude. Las grises son relleno decorativo: completan la densidad cuando hay pocos
+// archivos, no son datos, no responden al cursor y no se cuentan.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -28,10 +30,21 @@ function fib(n, r = 1) {
   return pts;
 }
 function hash(i) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+// Posición de una celda (x, y) sobre la curva de Hilbert de n×n: celdas seguidas en la curva quedan pegadas,
+// así las piezas de un archivo forman un manchón compacto y no una raya.
+function hilbert(n, x, y) {
+  let d = 0;
+  for (let s = n >> 1; s > 0; s >>= 1) {
+    const rx = (x & s) > 0 ? 1 : 0, ry = (y & s) > 0 ? 1 : 0;
+    d += s * s * ((3 * rx) ^ ry);
+    if (ry === 0) { if (rx === 1) { x = n - 1 - x; y = n - 1 - y; } const t = x; x = y; y = t; }
+  }
+  return d;
+}
 
 const VERT = `
 attribute float size; attribute vec3 color; attribute float phase; attribute float dim;
-uniform float uTime; uniform float uPR; uniform float uScale; uniform float uMotion; uniform vec3 uCenter; uniform float uIntro;
+uniform float uTime; uniform float uPR; uniform float uScale; uniform float uMotion; uniform vec3 uCenter; uniform float uIntro; uniform float uAlpha;
 varying vec3 vColor; varying float vAlpha;
 void main(){
   float k = clamp((uIntro - phase*0.45) / 0.55, 0.0, 1.0);
@@ -42,7 +55,7 @@ void main(){
   float front = smoothstep(-1.4, 0.7, mv.z - c.z);
   float hi = smoothstep(1.3, 1.9, dim);   // archivo bajo el cursor y sus vecinos: un poco más grandes y visibles aunque queden atrás
   gl_PointSize = size * uPR * uScale * tw * (1.0 + 0.15*hi) / -mv.z;
-  vColor = color; vAlpha = dim * mix(0.22 + 0.78*front, 1.0, hi) * k;
+  vColor = color; vAlpha = dim * mix(0.22 + 0.78*front, 1.0, hi) * k * uAlpha;
   gl_Position = projectionMatrix * mv;
 }`;
 const FRAG = `
@@ -58,7 +71,7 @@ void main(){
 function pointsMaterial(scale) {
   return new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uPR: { value: Math.min(devicePixelRatio, 2) }, uScale: { value: scale }, uMotion: { value: 1 }, uCenter: { value: new THREE.Vector3() }, uIntro: { value: 0 } }
+    uniforms: { uTime: { value: 0 }, uPR: { value: Math.min(devicePixelRatio, 2) }, uScale: { value: scale }, uMotion: { value: 1 }, uCenter: { value: new THREE.Vector3() }, uIntro: { value: 0 }, uAlpha: { value: 1 } }
   });
 }
 
@@ -119,85 +132,132 @@ export function createOrb(container, opts = {}) {
   const owner = [];        // índice de partícula -> id de nodo
   const mainIndex = {};    // id de nodo -> índice de su partícula principal
   const pos = [], col = [], size = [], phase = [];
+  const fpos = [], fcol = [], fsize = [], fphase = [];   // relleno decorativo, en su propia nube: el cursor ni la ve
   const tmpC = new THREE.Color();
-  const catCentroid = {};
+  const catCentroid = {}, catWeight = {};
+  const D = UI.D, ZONES = UI.ZONE_ORDER;
+  const gray = new THREE.Color(UI.FILL_COLOR);
+  const pushFill = (x, y, z, seed, warm) => {
+    const h = hash(seed * 2.3 + 1.7);
+    fpos.push(x, y, z);
+    tmpC.copy(gray).multiplyScalar((warm ? 0.8 : 0.95) + h * 0.6); fcol.push(tmpC.r, tmpC.g, tmpC.b);
+    fsize.push(9 + h * 4.5); fphase.push(hash(seed * 5.1));
+  };
 
-  const files = UI.CAT_ORDER.map(c => B.nodes.filter(n => n.cat === c)
+  const files = ZONES.map(c => B.nodes.filter(n => n.cat === c)
     .sort((a, b) => a.folder.localeCompare(b.folder) || a.mtime.localeCompare(b.mtime)));
-  const counts = files.map(arr => arr.reduce((s, n) => s + 1 + n.pieces.length, 0));
-  const total = counts.reduce((a, b) => a + b, 0);
+  const real = files.map(arr => arr.reduce((s, n) => s + 1 + (n.pts || 0), 0));
+  const realTotal = real.reduce((a, b) => a + b, 0);
+  let fillTotal = Math.max(0, Math.round(D.esfera.relleno || 0));
+  // con pocos puntos reales, se dibujan más grandes para que destaquen sobre el relleno
+  const boost = Math.max(1, Math.min(2.2, Math.sqrt(900 / Math.max(realTotal, 1))));
+  // Cada zona recibe su parte de la esfera según sus puntos reales, con un mínimo para que una zona chica
+  // (una carpeta con un archivo) se alcance a ver. El espacio que no llenan sus puntos es relleno gris.
+  const minSlots = ZONES.length ? Math.round((realTotal + fillTotal) * Math.min(0.02, 0.3 / ZONES.length)) : 0;
+  const need = real.map(r => Math.max(0, minSlots - r));
+  fillTotal = Math.max(fillTotal, need.reduce((a, b) => a + b, 0));
+  const spare = fillTotal - need.reduce((a, b) => a + b, 0);
+  const fill = real.map((r, i) => need[i] + (realTotal ? Math.floor(spare * r / realTotal) : 0));
+  const loose = fillTotal - fill.reduce((a, b) => a + b, 0);   // sobrante del redondeo (o todo, si no hay zonas)
+  const total = realTotal + fillTotal;
   const shell = fib(total, 1).map(v => ({ v, lon: Math.atan2(v.z, v.x) })).sort((a, b) => a.lon - b.lon);
   let cursor = 0;
-  UI.CAT_ORDER.forEach((cat, ci) => {
-    const chunk = shell.slice(cursor, cursor + counts[ci]); cursor += counts[ci];
-    // serpentina por bandas de latitud: puntos consecutivos quedan vecinos
-    const bands = 48;
-    chunk.sort((a, b) => {
-      const ba = Math.floor((a.v.y + 1) / 2 * bands), bb = Math.floor((b.v.y + 1) / 2 * bands);
-      if (ba !== bb) return bb - ba;
-      return (ba % 2 ? -1 : 1) * (a.lon - b.lon);
-    });
-    const base = new THREE.Color(UI.CAT_COLOR[cat]);
+  ZONES.forEach((cat, ci) => {
+    const len = real[ci] + fill[ci];
+    const chunk = shell.slice(cursor, cursor + len); cursor += len;
+    if (!chunk.length) return;
+    // orden de recorrido: la zona (un gajo alto y angosto) se parte en mosaicos más o menos cuadrados y cada uno
+    // se recorre con una curva de Hilbert; puntos consecutivos quedan vecinos también entre mosaicos
+    const lon0 = chunk[0].lon, dl = Math.max(1e-6, chunk[chunk.length - 1].lon - lon0);
+    const T = Math.max(1, Math.min(14, Math.round(2 / (dl * 0.7)))), G = 32;
+    for (const c of chunk) {
+      const u = (c.lon - lon0) / dl, v = (c.v.y + 1) / 2 * T, tile = Math.min(T - 1, Math.floor(v));
+      c.k = tile * G * G + hilbert(G, Math.min(G - 1, Math.floor((v - tile) * G)), Math.min(G - 1, Math.floor(u * G)));
+    }
+    chunk.sort((a, b) => a.k - b.k);
+    const base = new THREE.Color(UI.ZONE_COLOR[cat]);
     const cen = new THREE.Vector3();
-    let k = 0;
+    const gap = files[ci].length ? fill[ci] / files[ci].length : 0;
+    let k = 0, acc = gap / 2, done = 0;
+    const filler = upTo => { while (done < upTo && k < chunk.length) { const p = chunk[k++].v; pushFill(p.x * 0.99, p.y * 0.99, p.z * 0.99, fpos.length); done++; } };
     for (const n of files[ci]) {
+      filler(Math.floor(acc)); acc += gap;
+      if (k >= chunk.length) break;
       const p0 = chunk[k++].v;
       mainIndex[n.id] = owner.length; owner.push(n.id);
       pos.push(p0.x, p0.y, p0.z); cen.add(p0);
       dorar(tmpC, base, hash(owner.length * 5.3)).multiplyScalar(1.0); col.push(tmpC.r, tmpC.g, tmpC.b);
-      size.push(26 + Math.min(n.deg || 0, 60) * 0.45); phase.push(hash(owner.length));
-      for (let j = 0; j < n.pieces.length; j++) {
+      size.push((26 + Math.min(n.deg || 0, 60) * 0.45) * boost); phase.push(hash(owner.length));
+      for (let j = 0; j < (n.pts || 0) && k < chunk.length; j++) {
         const p = chunk[k++].v, r = 0.975 + hash(owner.length * 3.1) * 0.03;
         owner.push(n.id);
-        pos.push(p.x * r, p.y * r, p.z * r);
+        pos.push(p.x * r, p.y * r, p.z * r); cen.add(p);
         const h = hash(owner.length * 1.7);
         dorar(tmpC, base, hash(owner.length * 7.9)).offsetHSL((h - 0.5) * 0.04, 0, (h - 0.5) * 0.08).multiplyScalar(0.62 + h * 0.3);
         col.push(tmpC.r, tmpC.g, tmpC.b);
-        size.push(11 + h * 5); phase.push(h);
+        size.push((11 + h * 5) * boost); phase.push(h);
       }
     }
+    filler(Infinity);
     const c0 = cen.lengthSq() > 1e-9 ? cen.normalize() : chunk[Math.floor(chunk.length / 2)].v.clone();
     const LATS = [0.5, -0.42, 0.62, -0.55, 0.35, -0.3, 0.7, -0.66, 0.2, -0.16];
     let lat = LATS[ci % 10];
     // la última zona queda junto a la primera (la esfera da la vuelta): si caen a la misma altura, se voltea
-    if (ci === UI.CAT_ORDER.length - 1 && ci > 1 && Math.abs(lat - LATS[0]) < 0.15) lat = -lat;
+    if (ci === ZONES.length - 1 && ci > 1 && Math.abs(lat - LATS[0]) < 0.15) lat = -lat;
     catCentroid[cat] = new THREE.Vector3(c0.x, 0, c0.z).normalize().multiplyScalar(Math.sqrt(1 - lat * lat)).setY(lat);
+    catWeight[cat] = real[ci];
   });
+  for (let i = cursor; i < shell.length && i < cursor + loose; i++) { const p = shell[i].v; pushFill(p.x * 0.99, p.y * 0.99, p.z * 0.99, i); }
 
-  // núcleo: memoria
-  const memPts = B.memory.reduce((s, m) => s + 1 + m.pieces.length, 0);
-  const core = fib(memPts, 1);
+  // núcleo: memoria (y, si falta, relleno)
+  const memReal = B.memory.reduce((s, m) => s + 1 + (m.pts || 0), 0);
+  const memFill = Math.max(0, Math.round(D.nucleo.relleno || 0));
+  const core = fib(memReal + memFill, 1);
   let mi = 0;
   const warm = new THREE.Color('#fff4e6');
+  const mgap = B.memory.length ? memFill / B.memory.length : 0;
+  let macc = mgap / 2, mdone = 0;
+  const coreFill = upTo => { while (mdone < upTo && mi < core.length) { const q = core[mi++].clone().multiplyScalar(0.12 + hash(mi * 2.3) * 0.22); pushFill(q.x, q.y, q.z, mi + 9000, true); mdone++; } };
   for (const m of B.memory) {
+    coreFill(Math.floor(macc)); macc += mgap;
+    if (mi >= core.length) break;
     const p = core[mi++].clone().multiplyScalar(0.3 + hash(mi) * 0.06);
     mainIndex[m.id] = owner.length; owner.push(m.id);
     pos.push(p.x, p.y, p.z); col.push(1.1, 1.05, 1.0); size.push(20); phase.push(hash(mi * 5));
-    for (let j = 0; j < m.pieces.length; j++) {
+    for (let j = 0; j < (m.pts || 0) && mi < core.length; j++) {
       const q = core[mi++].clone().multiplyScalar(0.12 + hash(mi * 2.3) * 0.2);
       owner.push(m.id); pos.push(q.x, q.y, q.z);
       tmpC.copy(warm).multiplyScalar(0.55 + hash(mi) * 0.3); col.push(tmpC.r, tmpC.g, tmpC.b);
       size.push(9 + hash(mi) * 4); phase.push(hash(mi * 9));
     }
   }
+  coreFill(Infinity);
 
-  const N = owner.length;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setAttribute('size', new THREE.Float32BufferAttribute(size, 1));
-  geo.setAttribute('phase', new THREE.Float32BufferAttribute(phase, 1));
-  geo.setAttribute('dim', new THREE.Float32BufferAttribute(new Float32Array(N).fill(1), 1));
-  const mat = pointsMaterial(OS ? 0.85 : 1.0);
-  const points = new THREE.Points(geo, mat);
+  const N = owner.length, NF = fpos.length / 3;
+  const cloud = (p, c, sz, ph, scale) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    g.setAttribute('size', new THREE.Float32BufferAttribute(sz, 1));
+    g.setAttribute('phase', new THREE.Float32BufferAttribute(ph, 1));
+    g.setAttribute('dim', new THREE.Float32BufferAttribute(new Float32Array(sz.length).fill(1), 1));
+    const m = pointsMaterial(scale);
+    return { geo: g, mat: m, points: new THREE.Points(g, m) };
+  };
+  const dataCloud = cloud(pos, col, size, phase, 1.0);
+  const geo = dataCloud.geo, mat = dataCloud.mat, points = dataCloud.points;
   brain.add(points);
   const mats = [mat];
+  const fillCloud = cloud(fpos, fcol, fsize, fphase, 1.0);
+  fillCloud.points.raycast = () => {};          // decorativo: nunca recibe el cursor
+  fillCloud.mat.uniforms.uAlpha.value = 0.9;
+  brain.add(fillCloud.points); mats.push(fillCloud.mat);
 
   // brillo del núcleo y halo
   const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,240,225,0.55)', 'rgba(255,160,100,0.08)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  coreGlow.scale.setScalar(0.62); coreGlow.material.opacity = 0.8; brain.add(coreGlow);
+  coreGlow.scale.setScalar(0.58); coreGlow.material.opacity = 0.8; brain.add(coreGlow);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,110,50,0.07)', 'rgba(255,90,30,0.015)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  halo.scale.setScalar(2.7); halo.material.opacity = 0.75; brain.add(halo);
+  halo.scale.setScalar(2.6); halo.material.opacity = 0.75; brain.add(halo);
 
   // ---------- conexiones ----------
   const P = geo.attributes.position.array;
@@ -208,7 +268,7 @@ export function createOrb(container, opts = {}) {
       const ia = mainIndex[a], ib = mainIndex[b];
       if (ia == null || ib == null) continue;
       lp.push(P[ia * 3], P[ia * 3 + 1], P[ia * 3 + 2], P[ib * 3], P[ib * 3 + 1], P[ib * 3 + 2]);
-      const ca = new THREE.Color(UI.CAT_COLOR[UI.BYID[a].cat]);
+      const ca = new THREE.Color(UI.ZONE_COLOR[UI.BYID[a].cat]);
       lc.push(ca.r, ca.g, ca.b, ca.r, ca.g, ca.b);
     }
     const lg = new THREE.BufferGeometry();
@@ -278,12 +338,12 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
   if (!OS) {
     ring.rotation.set(1.12, 0, 0.14);
     const R = 1.5, dust = 1800, dp = [], dc = [], ds = [], dph = [];
-    const amber = new THREE.Color('#ffb547'), orange = new THREE.Color('#ff7a35');
+    const amber = new THREE.Color('#b9b4ac'), orange = new THREE.Color('#8f8b85');
     for (let i = 0; i < dust; i++) {
       const t = (i / dust) * Math.PI * 2, h = hash(i + 7), h2 = hash(i * 1.3 + 2);
       const rr = R + (h - 0.5) * 0.09, zz = (h2 - 0.5) * 0.05;
       dp.push(Math.cos(t) * rr, Math.sin(t) * rr, zz);
-      tmpC.copy(h > 0.5 ? amber : orange).multiplyScalar(0.35 + h2 * 0.5); dc.push(tmpC.r, tmpC.g, tmpC.b);
+      tmpC.copy(h > 0.5 ? amber : orange).multiplyScalar(0.25 + h2 * 0.35); dc.push(tmpC.r, tmpC.g, tmpC.b);
       ds.push(6 + h * 8); dph.push(h2);
     }
     const dg = new THREE.BufferGeometry();
@@ -294,9 +354,11 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
     dg.setAttribute('dim', new THREE.Float32BufferAttribute(new Float32Array(dust).fill(1), 1));
     const dm = pointsMaterial(1); mats.push(dm);
     ring.add(new THREE.Points(dg, dm));
+    // En el anillo van tus rutinas y las 12 skills que más usas; el resto vive en la vista Skills.
+    const topSkills = [...B.skills].sort((a, b) => ((b.uso && b.uso.usos) || 0) - ((a.uso && a.uso.usos) || 0)).slice(0, 12);
     const items = [
-      ...B.routines.map(r => ({ kind: 'rutina', name: r.nombre, icon: r.icono, ref: r, color: '#ffd9c2', ringc: 'rgba(255,106,43,0.95)' })),
-      ...B.skills.map(s => ({ kind: 'skill', name: '/' + s.id, icon: s.icono, ref: s, color: '#ffe2b0', ringc: 'rgba(255,181,71,0.75)' }))
+      ...B.routines.slice(0, 8).map(r => ({ kind: 'rutina', name: r.nombre, icon: r.icono || 'alarm-clock', ref: r, color: '#ffd9c2', ringc: 'rgba(255,106,43,0.9)' })),
+      ...topSkills.map(s => ({ kind: 'skill', name: '/' + s.id, icon: s.icono || 'sparkles', ref: s, color: '#e9e5de', ringc: 'rgba(255,255,255,0.32)' }))
     ];
     items.forEach((it, i) => {
       const t = (i / items.length) * Math.PI * 2;
@@ -312,8 +374,8 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
       for (let i = 0; i < n; i++) {
         const t = (i / n) * Math.PI * 2 + hash(i + seed) * 0.02, h = hash(i * 2.7 + seed);
         op.push(Math.cos(t) * rx * (1 + (h - .5) * .05), Math.sin(t) * ry * (1 + (h - .5) * .05), (hash(i + seed * 3) - .5) * .06);
-        tmpC.set(h > 0.82 ? colB : colA).multiplyScalar(0.45 + h * 0.6); oc.push(tmpC.r, tmpC.g, tmpC.b);
-        os.push(h > 0.9 ? 12 : 4 + h * 5); oph.push(h);
+        tmpC.set(h > 0.82 ? colB : colA).multiplyScalar(0.3 + h * 0.35); oc.push(tmpC.r, tmpC.g, tmpC.b);
+        os.push(4 + h * 4); oph.push(h);
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(op, 3));
@@ -324,7 +386,7 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
       const m = pointsMaterial(1.7); mats.push(m);
       const o = new THREE.Points(g, m); o.rotation.set(1.2, tilt, 0.3); return o;
     };
-    const o1 = orbit(1.05, 0.62, 0.35, 700, '#3f8cff', '#ff8a3d', 1), o2 = orbit(0.95, 0.72, -0.5, 520, '#3fd0ff', '#ffb547', 9);
+    const o1 = orbit(1.42, 0.86, 0.35, 620, '#3f8cff', '#ff8a3d', 1), o2 = orbit(1.3, 0.98, -0.5, 460, '#3fd0ff', '#ffb547', 9);
     ring.add(o1, o2); ringItems.push(o1, o2);
     const dp = [], dc = [], ds = [], dph = [];
     for (let lat = -84; lat <= 84; lat += 4) {
@@ -351,22 +413,25 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
   // ---------- etiquetas de zona ----------
   const labels = [];
   if (opts.labels) {
-    for (const cat of UI.CAT_ORDER) {
+    for (const cat of ZONES) {
       if (!catCentroid[cat]) continue;
       const el = document.createElement('div');
-      el.className = 'zlabel'; el.textContent = B.catLabel[cat]; el.style.color = UI.CAT_COLOR[cat];
+      el.className = 'zlabel'; el.textContent = UI.zlabel(cat); el.style.color = UI.ZONE_COLOR[cat];
       opts.labels.appendChild(el);
-      labels.push({ el, v: catCentroid[cat].clone().multiplyScalar(1.13), obj: brain, cat });
+      labels.push({ el, v: catCentroid[cat].clone().multiplyScalar(1.13), obj: brain, cat, w: catWeight[cat] || 0 });
     }
     const add = (txt, v, obj, color) => {
       const el = document.createElement('div'); el.className = 'zlabel'; el.textContent = txt; el.style.color = color;
-      opts.labels.appendChild(el); labels.push({ el, v, obj, always: true });
+      opts.labels.appendChild(el); labels.push({ el, v, obj, always: true, w: Infinity });
     };
-    add('MEMORIA', new THREE.Vector3(0, -0.42, 0), brain, '#ffffff');
+    if (B.memory.length) add('MEMORIA', new THREE.Vector3(0, -0.42, 0), brain, '#ffffff');
     if (!OS) {
-      add('RUTINAS', new THREE.Vector3(-1.62, 0.55, 0), ring, '#ffb08a');
-      add('SKILLS', new THREE.Vector3(0.55, -1.72, 0), ring, '#ffd28a');
+      if (B.routines.length) add('RUTINAS', new THREE.Vector3(-1.62, 0.55, 0), ring, '#ffb08a');
+      if (B.skills.length) add('SKILLS', new THREE.Vector3(0.55, -1.72, 0), ring, '#d9d4cb');
     }
+    // con muchas zonas las etiquetas se enciman: manda la zona con más puntos y la otra se esconde
+    labels.sort((a, b) => b.w - a.w);
+    for (const L of labels) { L.hw = L.el.offsetWidth / 2 + 6; L.hh = L.el.offsetHeight / 2 + 3; }
   }
 
   // ---------- interacción ----------
@@ -403,7 +468,7 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
       hoverItem = hitS ? hitS.object : null;
       if (hoverItem) { setHover(null); opts.onHover && opts.onHover({ ring: hoverItem.userData }, mouse.cx, mouse.cy); renderer.domElement.style.cursor = 'pointer'; return; }
     }
-    const hits = ray.intersectObject(points, false);
+    const hits = N ? ray.intersectObject(points, false) : [];
     const dimA = geo.attributes.dim.array;
     let id = null;
     for (const h of hits) { if (dimA[h.index] > 0.5) { id = owner[h.index]; break; } }
@@ -432,7 +497,8 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
       d[i] = v;
     }
     geo.attributes.dim.needsUpdate = true;
-    
+    // el relleno se apaga un poco cuando hay algo enfocado o filtrado, para que lo real resalte
+    fillCloud.mat.uniforms.uAlpha.value = (selectedId || filter) ? 0.35 : 0.9;
   }
 
   // ---------- animación ----------
@@ -463,14 +529,17 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
     controls.update();
     pick();
     camera.getWorldDirection(camDir);
+    const box = labels.length ? container.getBoundingClientRect() : null, placed = [];
     for (const L of labels) {
       v3.copy(L.v); L.obj.localToWorld(v3);
       const facing = L.always ? 1 : -v3.clone().normalize().dot(camDir);
       v3.project(camera);
-      const x = (v3.x * 0.5 + 0.5) * W(), y = (-v3.y * 0.5 + 0.5) * H();
-      const r = container.getBoundingClientRect();
-      L.el.style.left = (r.left + x) + 'px'; L.el.style.top = (r.top + y) + 'px';
-      L.el.style.opacity = L.cat && catOff.has(L.cat) ? 0 : L.always ? 0.95 : Math.max(0, Math.min(1, (facing + 0.05) * 2.6));
+      const x = box.left + (v3.x * 0.5 + 0.5) * W(), y = box.top + (-v3.y * 0.5 + 0.5) * H();
+      L.el.style.left = x + 'px'; L.el.style.top = y + 'px';
+      let o = L.cat && catOff.has(L.cat) ? 0 : L.always ? 0.95 : Math.max(0, Math.min(1, (facing + 0.05) * 2.6));
+      if (o > 0.15 && placed.some(q => Math.abs(q.x - x) < q.hw + L.hw && Math.abs(q.y - y) < q.hh + L.hh)) o = 0;
+      if (o > 0.15) placed.push({ x, y, hw: L.hw, hh: L.hh });
+      L.el.style.opacity = o;
     }
     for (const cb of frameCbs) cb();
     composer.render();
@@ -486,6 +555,7 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
 
   // radio en pantalla de la esfera, para acomodar el anillo de hexágonos
   function screenFrame() {
+    camera.updateMatrixWorld();   // por si aún no se ha dibujado ningún cuadro (pestaña en segundo plano)
     const r = container.getBoundingClientRect();
     const c = new THREE.Vector3(0, 0, 0).project(camera);
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(brain.scale.x * world.scale.x);
@@ -509,11 +579,12 @@ void main(){ gl_FragColor = vec4(uColor, uOpacity * (1.0 - smoothstep(0.3, 1.0, 
     setFilter(set) { filter = set; applyDim(); },
     setCatOff(set) { catOff = set; applyDim(); },
     setMotion(m) { motion = m; },
+    setFill(on) { fillCloud.points.visible = !!on; },
     setPaused(p) { paused = p; labels.forEach(L => L.el.style.display = p ? 'none' : ''); },
     onFrame(cb) { frameCbs.push(cb); },
     screenFrame,
     // ajusta el tamaño en pantalla: radio de la esfera de datos en pixeles
     fitRadius(px) { for (let k = 0; k < 2; k++) { const r = screenFrame().R; if (r > 0 && px > 0) world.scale.multiplyScalar(px / r); } },
-    count: N
+    count: N, filler: NF
   };
 }

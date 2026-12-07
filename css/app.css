@@ -518,6 +518,26 @@ body{font-size:14px;line-height:1.45}
 .spt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px;font-weight:500;color:#fff}
 .spp{font-size:12.5px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .spn{font-size:15px;font-weight:600;color:#fff}
+.spbox{width:min(760px,92vw)}
+.spbox.busy{cursor:progress}.spbox.busy .btn{pointer-events:none;opacity:.6}
+.sprow{align-items:flex-start}.sprow .spi{margin-top:2px}.sprow .spn{margin-top:1px;white-space:nowrap}
+.sprow.miss{background:rgba(255,106,43,.06);box-shadow:inset 0 0 0 1px rgba(255,106,43,.25)}
+.sprow.miss .spi{color:var(--accent)}
+.spact,.spsug{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.spact .btn,.spsug .btn,.spadd .btn{height:28px;font-size:13px}
+.spsug{align-items:center;font-size:13px;color:#e8c9b8}
+.spsug .btn{max-width:100%}.spsug .btn span{overflow:hidden;text-overflow:ellipsis}
+.spbox{max-height:88vh;overflow:auto}
+.spadd{margin-top:16px;padding:14px;border-radius:10px;border:1px dashed var(--line2)}
+.spadd-t{font-family:var(--brand);font-size:12px;letter-spacing:.12em;color:var(--dim);margin-bottom:10px}
+.spadd-r{display:flex;flex-wrap:wrap;gap:6px}
+.spform{margin-top:8px}
+.spform input{flex:1;min-width:220px;height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--line2);background:rgba(255,255,255,.03);color:var(--text);font:inherit;font-size:13px}
+.spform input:focus{outline:none;border-color:rgba(255,106,43,.6)}
+.spmsg{min-height:18px;margin-top:10px;font-size:13px;color:#cfcac2}.spmsg.err{color:#ff8f6b}
+.spfoot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;font-size:13px}
+.spwelcome{display:flex;gap:12px;padding:12px 14px;border-radius:10px;background:rgba(255,106,43,.08);font-size:14px;line-height:1.5;color:#e9e4dc}
+.spwelcome svg{color:var(--accent);flex:none;margin-top:2px}.spwelcome b{color:#fff}
 
 /* Second Brain: leyenda por espacio, esfera vacía */
 .legend{max-height:calc(100vh - 250px);overflow:auto;min-width:210px;max-width:290px}
