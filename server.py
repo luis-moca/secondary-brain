@@ -126,6 +126,9 @@ def safe_path(rel):
     space = CFG.space(parts[1])
     if not space or len(parts) < 3:
         return None
+    # lo que el espacio ignora (su "ignorar" o la lista general) tampoco se sirve, aunque escriban la ruta exacta
+    if any(CFG.ignored(x) for x in parts[2:]) or any(CFG.ignored_rel(space, "/".join(parts[2:i + 1])) for i in range(2, len(parts))):
+        return None
     p = space["root"].joinpath(*parts[2:])
     if not exists(p) or not inside(p, space["root"]) or protegido(p):
         return None
