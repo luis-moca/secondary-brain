@@ -599,13 +599,21 @@ class Handler(Base):
         if not u.path.startswith("/api/"):
             if not self.public():
                 return self.send_json(404, {"error": "No existe."})
+            if self.norm() == "/datos/data.js" and not exists(DATOS / "data.js"):   # primera vez: la página espera el escaneo
+                cuerpo = b"// Aun no hay escaneo: el panel se recarga solo cuando termine.\n"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(cuerpo)))
+                self.end_headers()
+                self.wfile.write(cuerpo)
+                return
             return super().do_GET()
         q = urllib.parse.parse_qs(u.query)
         if u.path == "/api/health":
             return self.send_json(200, {"ok": True, "app": "moca", "claude": bool(claude_bin()), "node": tool("node"), "ffmpeg": tool("ffmpeg"),
                                         "espacios": [{"id": sp["id"], "nombre": sp["nombre"], "activo": sp["activo"], "existe": exists(sp["src"])} for sp in CFG.spaces],
-                                        "running": len(procs), "port": PORT, "contentPort": CONTENT_PORT,
-                                        "escaneando": scan_lock.locked(), "generado": datos_generados()})
+                                        "running": len(procs), "port": PORT, "contentPort": CONTENT_PORT, "raiz": str(ROOT),
+                                        "escaneando": scan_lock.locked(), "generado": datos_generados(), "huella": datos_generados("huella")})
         if u.path == "/api/file":
             code, obj = file_payload((q.get("path") or [""])[0])
             return self.send_json(code, obj)
@@ -775,11 +783,12 @@ def load_correo():
     return d
 
 
-def datos_generados():
-    """La hora del último escaneo, tal como viene en los datos: la página la compara con la suya para saber si hay algo nuevo."""
+def datos_generados(campo="generado"):
+    """La hora del último escaneo (o su huella), tal como viene en los datos: la página la compara con la suya para
+    saber si hay algo nuevo."""
     try:
         with open(DATOS / "data.js", "r", encoding="utf-8") as f:
-            m = re.search(r'"generado":\s*"([^"]+)"', f.read(4096))
+            m = re.search(r'"%s":\s*"([^"]+)"' % campo, f.read(4096))
         return m.group(1) if m else None
     except OSError:
         return None
@@ -826,16 +835,17 @@ def main():
         content = ThreadingHTTPServer(("127.0.0.1", CONTENT_PORT), ContentHandler)
     except OSError as e:
         sys.exit("No pude abrir los puertos %d y %d: %s" % (PORT, CONTENT_PORT, e))
-    if not exists(DATOS / "data.js"):      # primera vez: sin datos no hay nada que mostrar
-        print("Primer escaneo…", flush=True)
-        try:
-            r = run_scan()
-            if r.returncode != 0:
-                print(r.stderr[-600:], flush=True)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            print("El primer escaneo falló: %s" % e, flush=True)
+    if not exists(DATOS / "data.js"):
+        # primera vez: el panel abre al instante y dice "Actualizando tus datos…"; al terminar se recarga solo
+        def primero():
+            try:
+                code, obj = rescan()
+                print("Primer escaneo: %s" % ("listo en %s s" % obj.get("seconds") if obj.get("ok") else obj.get("error")), flush=True)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                print("El primer escaneo falló: %s" % e, flush=True)
+        threading.Thread(target=primero, daemon=True).start()
     threading.Thread(target=content.serve_forever, daemon=True).start()
-    print("MOCA en http://localhost:%d  ·  cierra esta ventana para apagarlo" % PORT, flush=True)
+    print("%s · MOCA en http://localhost:%d (%s)" % (time.strftime("%Y-%m-%d %H:%M:%S"), PORT, ROOT), flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

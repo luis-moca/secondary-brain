@@ -422,22 +422,32 @@ export function mountSync(host) {
   pill.className = 'sync'; pill.setAttribute('role', 'status');
   host.appendChild(pill);
   const t0 = Date.now();
-  let visto = false;
+  let visto = false, pedido = false;
+  // Al abrir el panel se actualiza solo (si el último escaneo tiene más de un minuto): lo que borraste o moviste
+  // desaparece sin que presiones nada. Si ya hay un escaneo en curso, solo se espera a que termine. La página se
+  // recarga solo si cambió algo que se ve (huella distinta), no cada vez que se escanea.
+  const VIEJO = 60 * 1000;
   const ocupado = () => document.querySelector('.modal.open,.dlg.open,.apop.on,.mx') || document.body.classList.contains('asearch')
     || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
   async function check() {
     let h = null;
     try { h = await UI.api.get('/api/health'); } catch { /* servidor apagado: se vuelve a intentar */ }
     if (!h) return setTimeout(check, 10000);
+    if (!pedido && !h.escaneando && (!h.generado || Date.now() - Date.parse(h.generado) > VIEJO)) {
+      pedido = true;
+      UI.api.post('/api/rescan').catch(() => {});   // corre en el servidor; aquí solo se espera a que termine
+      return setTimeout(check, 1200);
+    }
+    pedido = true;
     if (h.escaneando) {
       visto = true;
       pill.className = 'sync on';
       pill.innerHTML = `${icon('refresh-cw')}<span>Actualizando tus datos…</span>`;
       return setTimeout(check, 2500);
     }
-    const nuevo = h.generado && B.generado && h.generado !== B.generado;
+    const nuevo = h.generado && (B.sinEscanear || (h.huella && B.huella ? h.huella !== B.huella : B.generado && h.generado !== B.generado));
     if (nuevo) {
-      if (Date.now() - t0 < 120000 && !ocupado()) return location.reload();
+      if ((B.sinEscanear || Date.now() - t0 < 180000) && !ocupado()) return location.reload();
       pill.className = 'sync on ok';
       pill.innerHTML = `${icon('sparkles')}<span>Hay datos nuevos</span><button class="lnk" type="button">Ver</button>`;
       pill.querySelector('button').onclick = () => location.reload();

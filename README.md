@@ -14,16 +14,21 @@ Necesitas una Mac con `python3` (viene con las herramientas de Apple) y un naveg
 git clone https://github.com/luis-moca/secondary-brain.git ~/Documents/MOCA
 ```
 
-Luego doble clic en `Abrir MOCA.command`. La primera vez:
+Luego doble clic en **`Abrir MOCA.app`** (arrástrala a tu Dock para tenerla a la mano). No abre ninguna Terminal: arranca MOCA por detrás y abre tu navegador. La primera vez:
 
 1. Crea tu configuración (`moca.config.json`) y tu catálogo (`catalogo.json`) desde los de fábrica.
 2. Lee tus **Documentos** y tu memoria de Claude, y abre **Tus espacios** para que elijas qué más leer.
 
 La primera lectura tarda unos minutos si tienes muchos archivos (hace miniaturas); después, segundos.
 
-## Siempre al día
+## Abrir y siempre al día, sin Terminal
 
-Cada vez que abres MOCA con su lanzador, baja la versión nueva del repo (si lo instalaste con `git clone` y hay internet). Tu configuración, tu catálogo, tus espacios y tus datos no viajan en el repo, así que una actualización nunca los pisa.
+- **Doble clic en `Abrir MOCA.app`**: si MOCA ya está corriendo, abre la página al instante; si no, lo arranca por detrás (menos de 1 s) y la abre. No hace falta dejar ninguna ventana abierta.
+- **Se arregla solo**: si MOCA se colgó, lo reinicia; si otro programa ocupa su puerto, usa el siguiente libre; si moviste la carpeta del panel, cierra el servidor viejo. Si algo de verdad falla, te sale un aviso con un botón para ver el detalle (`datos/servidor.log`).
+- **Tus datos al día**: al abrir el panel, se actualiza solo (si el último escaneo tiene más de un minuto). Lo que borraste o moviste desaparece, junto con su miniatura. La página solo se recarga si algo cambió.
+- **Versión nueva**: si lo instalaste con `git clone`, al abrirlo baja la versión nueva por detrás y reinicia MOCA cuando no esté actualizando. Tu configuración, tu catálogo, tus espacios y tus datos no viajan en el repo, así que una actualización nunca los pisa.
+- **Apagarlo** (casi nunca hace falta; ocupa poca memoria, 14 MB medidos con pocos archivos, y solo escucha en tu compu): `bin/abrir.sh apagar`.
+- `Abrir MOCA.command` hace lo mismo desde Terminal, por si lo prefieres; la ventana se puede cerrar en cuanto el panel abre.
 
 ## Tus espacios: qué carpetas lee
 
@@ -48,7 +53,7 @@ El panel nunca se lee a sí mismo ni a la carpeta de datos de otro panel MOCA, a
 
 ## Llevártelo a otra compu
 
-- **Con git** (recomendado): `git clone` en la otra compu y abre. Elige tus carpetas en Tus espacios.
+- **Con git** (recomendado): `git clone` en la otra compu y doble clic en `Abrir MOCA.app`. Elige tus carpetas en Tus espacios. (Si bajas el ZIP de GitHub en lugar de usar git, macOS puede pedirte la primera vez clic derecho → Abrir en la app.)
 - **Copiando la carpeta**: copia la carpeta completa. Al abrir, si una ruta no existe en esa compu, el panel te lo dice y te deja elegir dónde está.
 
 ## Pendientes
@@ -72,7 +77,8 @@ El panel lee `datos/correo.json`, que escribe una rutina de Claude que lea tu co
 
 | Pieza | Qué hace |
 |---|---|
-| `Abrir MOCA.command` | Lanzador: se actualiza, abre el panel y reescanea por detrás |
+| `Abrir MOCA.app` | Lanzador sin Terminal (doble clic). La lógica vive en `bin/abrir.sh`: arranca, repara, actualiza, apaga |
+| `Abrir MOCA.command` | El mismo lanzador desde Terminal |
 | `moca.config.ejemplo.json` → `moca.config.json` | Quién eres, qué carpetas se leen, puertos, pendientes, densidad |
 | `catalogo.ejemplo.json` → `catalogo.json` | Lo que no se lee de disco: horarios de rutinas, apps, lista del modo mayordomo |
 | `config.py` | Lee y edita la configuración. Es el único lugar que traduce rutas |

@@ -1,0 +1,4 @@
+#!/bin/bash
+# Doble clic: abre MOCA sin Terminal. Toda la lógica vive en bin/abrir.sh (junto a esta app).
+APP="$(cd "$(dirname "$0")/../.." && pwd -P)"
+exec /bin/bash "$(dirname "$APP")/bin/abrir.sh" abrir

@@ -1,6 +1,6 @@
 // Pantalla principal. Lo común a los dos paneles vive en inicio.js; aquí van los textos y accesos de este panel.
 import { createOrb } from './orb.js?v=10';
-import { prefs, panelHead, tareas, mountCalendar, mountCorreo, mountRutinas, mountSkills, mountBandeja, mountSphereHint, mountSync, mountUso } from './inicio.js?v=11';
+import { prefs, panelHead, tareas, mountCalendar, mountCorreo, mountRutinas, mountSkills, mountBandeja, mountSphereHint, mountSync, mountUso } from './inicio.js?v=13';
 const UI = window.UI, B = UI.B, { icon, esc, fnum } = UI;
 const $ = s => document.querySelector(s);
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];

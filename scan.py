@@ -13,6 +13,7 @@ Uso:  python3 scan.py
 """
 import colorsys
 import fnmatch
+import hashlib
 import html
 import json
 import os
@@ -1138,6 +1139,11 @@ def main():
         "primeraVez": not exists(cfg.datos / "espacios-revisados"),
         "relojes": [r for r in (cfg.raw.get("relojes") or []) if isinstance(r, dict) and r.get("ciudad") and r.get("zona")][:3],
     }
+    # huella: cambia solo si cambió algo que se ve (no la hora del escaneo ni el uso de tokens). Con ella la página
+    # sabe si vale la pena recargarse después de una actualización.
+    base = {k: v for k, v in data.items() if k not in ("generado", "usage")}
+    data = {"generado": data["generado"], "huella": hashlib.sha1(json.dumps(base, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16],
+            **{k: v for k, v in data.items() if k != "generado"}}
     out = cfg.datos / "data.js"
     tmp = out.with_suffix(".tmp")
     tmp.write_text("window.BRAIN = " + json.dumps(data, ensure_ascii=False) + ";\n", "utf-8")
