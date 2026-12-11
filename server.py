@@ -21,6 +21,7 @@ Seguridad:
 Uso:  python3 server.py   (lo arranca "Abrir MOCA.command")
 Para pruebas, sin abrir ventanas:  MOCA_OPEN=echo python3 server.py
 """
+import hashlib
 import html
 import json
 import os
@@ -41,6 +42,9 @@ import config
 from config import exists, tilde
 
 ROOT = Path(__file__).resolve().parent
+# Huella del código del servidor con el que arrancó: si los .py cambian en disco (una actualización, un git pull a
+# mano), el lanzador ve que no coincide y lo reinicia. Misma cuenta que codigo() en bin/abrir.sh.
+CODIGO = hashlib.sha1(b"".join(f.read_bytes() for f in sorted(ROOT.glob("*.py"), key=lambda f: f.name))).hexdigest()[:16]
 HOME = Path.home()
 CFG = config.load()
 PORT = CFG.port
@@ -618,7 +622,7 @@ class Handler(Base):
         if u.path == "/api/health":
             return self.send_json(200, {"ok": True, "app": "moca", "claude": bool(claude_bin()), "node": tool("node"), "ffmpeg": tool("ffmpeg"),
                                         "espacios": [{"id": sp["id"], "nombre": sp["nombre"], "activo": sp["activo"], "existe": exists(sp["src"])} for sp in CFG.spaces],
-                                        "running": len(procs), "port": PORT, "contentPort": CONTENT_PORT, "raiz": str(ROOT),
+                                        "running": len(procs), "port": PORT, "contentPort": CONTENT_PORT, "raiz": str(ROOT), "codigo": CODIGO,
                                         "escaneando": scan_lock.locked(), "generado": datos_generados(), "huella": datos_generados("huella")})
         if u.path == "/api/file":
             code, obj = file_payload((q.get("path") or [""])[0])

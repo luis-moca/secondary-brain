@@ -64,8 +64,11 @@ except Exception:
     sys.exit(1)
 if d.get("app") != "moca":
     sys.exit(1)
-print("%s|%s" % (d.get("raiz", ""), 1 if d.get("escaneando") else 0))' 2>/dev/null
+print("%s|%s|%s" % (d.get("raiz", ""), 1 if d.get("escaneando") else 0, d.get("codigo", "")))' 2>/dev/null
 }
+
+# La misma huella que calcula server.py al arrancar: si no coincide, el servidor corre código viejo.
+codigo() { ( cd "$ROOT" && cat $(ls *.py | LC_ALL=C sort) | shasum -a 1 | cut -c1-16 ); }
 
 libre() {   # los dos puertos (panel y archivos) se pueden abrir
   python3 - "$1" <<'PY' 2>/dev/null
@@ -110,13 +113,13 @@ cerrar_mio() {   # el servidor de ESTE panel, venga del registro o del puerto qu
 
 # Busca un servidor de este panel que ya conteste. Repara de paso: cierra el colgado y el de un panel que se fue.
 buscar() {
-  local p s raiz pid
+  local p s raiz esc cod pid
   URL=""
   for p in $(printf '%s\n' "$(cat "$PUERTOF" 2>/dev/null)" "$PUERTO_CFG" | grep -E '^[0-9]+$' | awk '!v[$0]++'); do
     s="$(salud "$p")"
     if [ -n "$s" ]; then
-      raiz="${s%|*}"
-      if [ "$(minus "$raiz")" = "$RAIZ" ]; then URL="http://localhost:$p/"; ESCANEA="${s##*|}"; PUERTO="$p"; return 0; fi
+      IFS='|' read -r raiz esc cod <<< "$s"
+      if [ "$(minus "$raiz")" = "$RAIZ" ]; then URL="http://localhost:$p/"; ESCANEA="$esc"; CODIGO_SERVIDOR="$cod"; PUERTO="$p"; return 0; fi
       if [ -n "$raiz" ] && [ ! -d "$raiz" ]; then   # un panel que ya no está ahí: su servidor sobra
         pid="$(escucha "$p")"
         if [ -n "$pid" ] && es_server "$pid"; then registro "cierro el servidor de $raiz (esa carpeta ya no existe)"; cerrar "$pid"; fi
@@ -182,26 +185,32 @@ abrir() {
   fi
   rm -rf "$DATOS/.abriendo"; trap - EXIT
   "${MOCA_ABRIR:-open}" "$URL"
-  # la versión nueva se baja por detrás; el panel ya está abierto y no espera
-  if [ -d .git ] && xcode-select -p >/dev/null 2>&1; then
-    nohup /bin/bash "$ROOT/bin/abrir.sh" actualizar >/dev/null 2>&1 < /dev/null &
-    disown $! 2>/dev/null
-  fi
+  # la versión nueva se baja por detrás (y se revisa que el servidor corra el código que está en disco);
+  # el panel ya está abierto y no espera
+  nohup /bin/bash "$ROOT/bin/abrir.sh" actualizar >/dev/null 2>&1 < /dev/null &
+  disown $! 2>/dev/null
   return 0
 }
 
 actualizar() {
   con_candado actualizando || return 0
   local antes despues gp
-  antes="$(git rev-parse HEAD 2>/dev/null)"
-  ( git pull --ff-only -q >/dev/null 2>&1 ) & gp=$!
-  for _ in $(seq 1 120); do kill -0 "$gp" 2>/dev/null || break; sleep 0.25; done   # hasta 30 s; sin red no pasa nada
-  { kill "$gp"; wait "$gp"; } 2>/dev/null
-  despues="$(git rev-parse HEAD 2>/dev/null)"
-  [ -n "$antes" ] && [ "$antes" != "$despues" ] || return 0
-  registro "versión nueva: $(git log -1 --format=%s 2>/dev/null)"
-  # el código nuevo ya está en disco; el reinicio lo hace la copia nueva de este script
-  exec /bin/bash "$ROOT/bin/abrir.sh" reiniciar
+  # sin git (instalado desde un ZIP) o sin las herramientas de Apple (git abriría un aviso de instalación) no se baja nada
+  if [ -d .git ] && xcode-select -p >/dev/null 2>&1; then
+    antes="$(git rev-parse HEAD 2>/dev/null)"
+    ( git pull --ff-only -q >/dev/null 2>&1 ) & gp=$!
+    for _ in $(seq 1 120); do kill -0 "$gp" 2>/dev/null || break; sleep 0.25; done   # hasta 30 s; sin red no pasa nada
+    { kill "$gp"; wait "$gp"; } 2>/dev/null
+    despues="$(git rev-parse HEAD 2>/dev/null)"
+    [ -n "$antes" ] && [ "$antes" != "$despues" ] && registro "versión nueva: $(git log -1 --format=%s 2>/dev/null)"
+  fi
+  # ¿el servidor corre el código que está en disco? Si no (versión nueva, o el código cambió por otra vía), se
+  # reinicia. Lo hace la copia nueva de este script.
+  buscar || { rm -rf "$DATOS/.actualizando"; return 0; }
+  if [ "$CODIGO_SERVIDOR" != "$(codigo)" ]; then
+    exec /bin/bash "$ROOT/bin/abrir.sh" reiniciar
+  fi
+  rm -rf "$DATOS/.actualizando"
 }
 
 reiniciar() {   # tras una actualización: espera a que no haya un escaneo en curso y arranca el código nuevo
@@ -214,7 +223,7 @@ reiniciar() {   # tras una actualización: espera a que no haya un escaneo en cu
   done
   p="$PUERTO"
   cerrar_mio "$p"
-  arrancar >/dev/null && registro "servidor reiniciado con la versión nueva"
+  arrancar >/dev/null && registro "servidor reiniciado con el código nuevo"
   rm -rf "$DATOS/.actualizando"
 }
 
