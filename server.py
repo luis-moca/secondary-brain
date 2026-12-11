@@ -136,15 +136,21 @@ def safe_path(rel):
 
 
 def protegido(p):
-    """Lo que el puerto de archivos nunca sirve aunque quede dentro de un espacio: este panel (su configuración y sus
-    datos) y la carpeta de datos de cualquier otro panel MOCA."""
-    if inside(p, ROOT) or inside(p, DATOS):
+    """Lo que el puerto de archivos nunca sirve aunque quede dentro de un espacio: este panel (su código, su
+    configuración y sus datos) y cualquier otro panel MOCA. La excepción es `espacios/` de este panel: ahí viven tus
+    espacios propios (como el de bienvenida) y sí se abren."""
+    if inside(p, DATOS):
+        return True
+    propio = inside(p, ROOT / "espacios")
+    if inside(p, ROOT) and not propio:
         return True
     try:
         r = p.resolve()
+        raiz = ROOT.resolve()
     except OSError:
         return True
-    return any((x / ".moca-datos").exists() or ((x / "moca.config.json").exists() and (x / "config.py").exists()) for x in r.parents)
+    return any((x / ".moca-datos").exists() or (not (propio and x == raiz) and (x / "moca.config.json").exists() and (x / "config.py").exists())
+               for x in r.parents)
 
 
 def device_path(rel):
