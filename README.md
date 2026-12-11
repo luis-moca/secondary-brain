@@ -14,7 +14,7 @@ Necesitas una Mac con `python3` (viene con las herramientas de Apple) y un naveg
 git clone https://github.com/luis-moca/secondary-brain.git ~/Documents/MOCA
 ```
 
-Luego doble clic en **`Abrir MOCA.app`** (arrástrala a tu Dock para tenerla a la mano). No abre ninguna Terminal: arranca MOCA por detrás y abre tu navegador. La primera vez:
+Luego doble clic en **`Abrir MOCA.app`** (arrástrala a tu Dock para tenerla a la mano). No abre ninguna Terminal: arranca MOCA por detrás y abre tu navegador. Si tus carpetas están en Documentos, Escritorio o Descargas, macOS te pide una sola vez permiso para que la app las lea: dale Permitir. La primera vez:
 
 1. Crea tu configuración (`moca.config.json`) y tu catálogo (`catalogo.json`) desde los de fábrica.
 2. Lee tus **Documentos** y tu memoria de Claude, y abre **Tus espacios** para que elijas qué más leer.
@@ -53,7 +53,7 @@ El panel nunca se lee a sí mismo ni a la carpeta de datos de otro panel MOCA, a
 
 ## Llevártelo a otra compu
 
-- **Con git** (recomendado): `git clone` en la otra compu y doble clic en `Abrir MOCA.app`. Elige tus carpetas en Tus espacios. (Si bajas el ZIP de GitHub en lugar de usar git, macOS puede pedirte la primera vez clic derecho → Abrir en la app.)
+- **Con git** (recomendado): `git clone` en la otra compu y doble clic en `Abrir MOCA.app`. Elige tus carpetas en Tus espacios. (Si bajas el ZIP de GitHub en lugar de usar git, macOS puede frenar la app la primera vez: Ajustes del Sistema → Privacidad y seguridad → Abrir de todos modos.)
 - **Copiando la carpeta**: copia la carpeta completa. Al abrir, si una ruta no existe en esa compu, el panel te lo dice y te deja elegir dónde está.
 
 ## Pendientes
